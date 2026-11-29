@@ -26,7 +26,8 @@ function expandState(rows){
 }
 const retentionMs=30*86400000;
 function records(rows,trash=new Map()){
- const sections=new Map();
+ const contact={id:'order-contact',name:'ติดต่อสอบถามการสั่งทำ',layout:'text',text:'สอบถามรายละเอียดการสั่งตัดเสื้อหรือขอใบเสนอราคาได้ที่นี่',images:[]};
+ const sections=new Map([[contact.id,contact]]);
  const categories=new Set(initialCategories);
  const products=new Map(initialProducts.map(p=>[p.id,{...p,images:[...p.images]}]));
  const slides=new Map([
@@ -36,7 +37,7 @@ function records(rows,trash=new Map()){
  ]);
  for(const {audit,...row} of rows){
   if(row.kind==='state'){
-   products.clear();categories.clear();slides.clear();sections.clear();trash.clear();
+   products.clear();categories.clear();slides.clear();sections.clear();sections.set(contact.id,contact);trash.clear();
    for(const c of row.catalog.categories)categories.add(c);
    for(const p of row.catalog.products)products.set(p.id,{...p,images:[...p.images]});
    for(const s of row.catalog.slides)slides.set(s.id,{...s});
@@ -81,6 +82,7 @@ function records(rows,trash=new Map()){
    if(row.target==='category'){categories.delete(row.id);for(const p of products.values())if(p.category===row.id)p.category=''}
   }
  }
+ if([...sections.values()].some(section=>section.id!==contact.id&&section.name===contact.name))sections.delete(contact.id);
  return {sections:[...sections.values()],categories:[...categories],products:[...products.values()],slides:[...slides.values()]}
 }
 function mediaIn(catalog,trash){

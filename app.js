@@ -34,7 +34,7 @@ function renderSections(){
  const navLink=(id,name)=>{const a=el('a',name);a.href='#'+id;links.append(a)};
  if(adminLayout)navLink('catalog','คอลเลกชัน');
  else {
-  for(const link of links.querySelectorAll('a')){
+  for(const link of links.querySelectorAll('a:not([href="#contact"])')){
    const entry=data.sections.find(item=>item.name.trim()===link.textContent);
    const fabric=link.textContent==='ผ้าตัดเสื้อ';
    link.hash=entry?'gallery-'+entry.id:fabric?'fabrics':'catalog';
@@ -43,17 +43,20 @@ function renderSections(){
  }
  for(const entry of data.sections){
   const section=el('section');section.id='gallery-'+entry.id;section.className='wrap catalog portfolio';
+  const contact=!adminLayout&&entry.name==='ติดต่อสอบถามการสั่งทำ';
+  const container=contact?$('contactContent'):sections;
+  if(contact){container.replaceChildren();section.className='';}
   if(adminLayout)navLink(section.id,entry.name);
   section.append(el('h2',entry.name));
   if(entry.layout==='motion'){
-   const gallery=el('figure');gallery.className='arc-gallery collection-slider';gallery.tabIndex=0;section.append(gallery);sections.append(section);
+   const gallery=el('figure');gallery.className='arc-gallery collection-slider';gallery.tabIndex=0;section.append(gallery);container.append(section);
    const images=entry.images.map(item=>({image:item.src,name:item.caption||entry.name}));
    sectionGalleries.push(mountGallery(gallery,images,entry.name));continue
   }
   const grid=el('div');grid.className='grid';section.append(grid);
   if(entry.layout==='text'||entry.layout==='both'){const copy=el('p',entry.text);copy.className='request-detail';section.insertBefore(copy,grid)}
   for(const item of entry.layout==='text'?[]:entry.images){const figure=el('figure');figure.append(photo(item.src,item.caption||entry.name));if(item.caption)figure.append(el('figcaption',item.caption));grid.append(figure)}
-  sections.append(section)
+  container.append(section)
  }
 }
 function quote(name=''){
