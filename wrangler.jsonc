@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shirt-uniform",
+  "main": "cloudflare-worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "build": { "command": "node build.mjs" },
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "shirt-uniform-data" }
+  ],
+  "triggers": { "crons": ["0 * * * *"] }
+}
