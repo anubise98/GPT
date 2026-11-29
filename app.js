@@ -13,7 +13,12 @@ function photo(src,alt,cl){if(!src){const empty=el('span','ยังไม่ม
 function openPanel(title){panel.replaceChildren(el('h2',title));$('msg').textContent='';if(!workspace&&!modal.open)modal.showModal()}
 document.querySelector('.close')?.addEventListener('click',()=>modal.close());
 async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';if(!workspace){render();renderHero();renderSections()}}
-function render(){const filters=$('filters'),grid=$('grid');filters.replaceChildren();grid.replaceChildren();for(const c of ['',...data.categories]){const n=btn(c||'ทั้งหมด',()=>{filter=c;render()});n.setAttribute('aria-pressed',filter===c);filters.append(n)}
+function render(){
+ for(const [id,key] of [['collectionEyebrow','eyebrow'],['collectionTitle','title']]){
+  const heading=$(id);
+  if(heading){heading.textContent=data.collection[key];heading.hidden=!data.collection[key];}
+ }
+ const filters=$('filters'),grid=$('grid');filters.replaceChildren();grid.replaceChildren();for(const c of ['',...data.categories]){const n=btn(c||data.collection.allLabel,()=>{filter=c;render()});n.setAttribute('aria-pressed',filter===c);filters.append(n)}
 for(const p of data.products.filter(p=>!filter||p.category===filter)){const n=btn('',()=>detail(p));n.className='card';n.append(photo(p.images[0],p.name),el('b',p.name),el('span',productSummary(p)));grid.append(n)}$('loadStatus').textContent=grid.children.length?'':'ยังไม่มีสินค้าในหมวดหมู่นี้'}
 function productSummary(p,perUnit=false){
  const category=p.category||'ยังไม่จัดหมวดหมู่';
@@ -81,6 +86,32 @@ function menuContentFields(form){
  layout.onchange=()=>{label.hidden=['gallery','motion'].includes(layout.value)};layout.onchange();
  return {layout,text}
 }
+function collectionPanel(){
+ const form=el('form');form.className='panel';panel.append(form);
+ form.append(el('p','เว้นว่างเพื่อลบหัวข้อออกจากหน้าร้าน และกรอกใหม่เพื่อเพิ่มกลับ'));
+ const inputs={};
+ for(const [key,label] of [['eyebrow','หัวข้อย่อยด้านบน'],['title','หัวข้อคอลเลกชัน'],['allLabel','ชื่อปุ่มรวมสินค้า']]){
+  const input=field(form,label,'text');input.value=data.collection[key];input.maxLength=120;
+  input.required=key==='allLabel';inputs[key]=input;
+ }
+ const save=el('button','บันทึกหัวข้อ');form.append(save);
+ form.onsubmit=async e=>{
+  e.preventDefault();save.disabled=true;
+  try{await mutate('collection',Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value])),'collection')}
+  catch(error){$('msg').textContent=error.message;save.disabled=false}
+ };
+ panel.append(el('h3','หมวดหมู่ย่อย'));
+ const add=el('form');add.className='panel';panel.append(add);
+ const name=field(add,'ชื่อหมวดหมู่ใหม่','text');name.maxLength=80;
+ const create=el('button','เพิ่มหมวดหมู่');add.append(create);
+ add.onsubmit=async e=>{
+  e.preventDefault();create.disabled=true;
+  try{await mutate('category',{name:name.value},'collection')}
+  catch(error){$('msg').textContent=error.message;create.disabled=false}
+ };
+ panel.append(el('p','เมื่อลบหมวดหมู่ สินค้ายังคงอยู่ในหน้ารวมสินค้า'));
+ for(const id of data.categories)removeRow('collection',id,{target:'category',id});
+}
 function menuPanel(){
  const create=el('form');create.className='panel';panel.append(create);
  const name=field(create,'ชื่อเมนูใหม่','text');name.placeholder='ผลงานของเรา';name.maxLength=80;
@@ -102,7 +133,7 @@ async function readFile(n){const f=n.files[0];if(f.size>2097152)throw Error('ก
 const adminGroups=[
  ['งานขาย',[['requests','คำขอใบเสนอราคา']]],
  ['สินค้า',[['remove','รายการสินค้าและหมวดหมู่'],['product','เพิ่มสินค้า'],['photo','เพิ่มรูปสินค้า'],['category','เพิ่มหมวดหมู่']]],
- ['หน้าร้าน',[['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
+ ['หน้าร้าน',[['collection','หัวข้อคอลเลกชันและหมวดหมู่'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
  ['ดูแลระบบ',[['users','ผู้ใช้งาน'],['trash','ถังขยะ'],['history','ประวัติการแก้ไข']]]
 ];
 function setupNavigation(){
@@ -121,7 +152,7 @@ function admin(mode='product'){
   for(const a of links){if(a===active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}
   openPanel(active.textContent);document.title=active.textContent+' · Formwork';
   if(location.hash!=='#'+mode)history.replaceState(null,'','#'+mode)
- }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['product','เพิ่มสินค้า'],['photo','เพิ่มรูป'],['category','เพิ่มหมวดหมู่'],['slides','สไลด์หน้าแรก'],['remove','แก้ไข / ลบรายการ'],['trash','ถังขยะ'],['requests','คำขอใบเสนอราคา'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='menus')return menuPanel();if(['users','history','requests','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
+ }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['collection','หัวข้อคอลเลกชันและหมวดหมู่'],['product','เพิ่มสินค้า'],['photo','เพิ่มรูป'],['category','เพิ่มหมวดหมู่'],['slides','สไลด์หน้าแรก'],['remove','แก้ไข / ลบรายการ'],['trash','ถังขยะ'],['requests','คำขอใบเสนอราคา'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='collection')return collectionPanel();if(mode==='menus')return menuPanel();if(['users','history','requests','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
 if(mode==='category'){const name=field(f,'ชื่อหมวดหมู่','text');name.maxLength=80;payload=()=>({name:name.value})}
 if(mode==='product'){const name=field(f,'ชื่อรุ่นเสื้อ','text'),category=field(f,'หมวดหมู่','',data.categories),price=priceField(f),file=fileField(f);name.maxLength=80;payload=async()=>({name:name.value,category:category.value,price:price.value===''?null:price.valueAsNumber,image:await readFile(file)})}
 if(mode==='photo'){const item=field(f,'เพิ่มรูปให้สินค้า','',data.products.map(p=>p.name));const file=fileField(f);payload=async()=>({id:data.products[item.selectedIndex].id,image:await readFile(file)})}
@@ -229,7 +260,7 @@ function slidePanel(){
  for(const item of data.slides)removeRow('slides',item.name,{target:'slide',id:item.id},item.image)
 }
 const roles={owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม',remove:'ลบสิทธิ์'};
-const actions={'section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
+const actions={collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
 async function loadManagement(mode,area){
  const r=await fetch('/api/'+mode,{cache:'no-store'});if(!r.ok)throw Error(await r.text());const rows=await r.json();
  if(mode==='trash'){

@@ -26,6 +26,7 @@ function expandState(rows){
 }
 const retentionMs=30*86400000;
 function records(rows,trash=new Map()){
+ let collection={eyebrow:'SHIRT COLLECTION',title:'คอลเลกชันเสื้อเชิ้ต',allLabel:'ทั้งหมด'};
  const contact={id:'order-contact',name:'ติดต่อสอบถามการสั่งทำ',layout:'text',text:'สอบถามรายละเอียดการสั่งตัดเสื้อหรือขอใบเสนอราคาได้ที่นี่',images:[]};
  const sections=new Map([[contact.id,contact]]);
  const categories=new Set(initialCategories);
@@ -37,6 +38,7 @@ function records(rows,trash=new Map()){
  ]);
  for(const {audit,...row} of rows){
   if(row.kind==='state'){
+   collection={...collection,...row.catalog.collection};
    products.clear();categories.clear();slides.clear();sections.clear();sections.set(contact.id,contact);trash.clear();
    for(const c of row.catalog.categories)categories.add(c);
    for(const p of row.catalog.products)products.set(p.id,{...p,images:[...p.images]});
@@ -44,6 +46,7 @@ function records(rows,trash=new Map()){
    for(const s of row.catalog.sections)sections.set(s.id,{...s,images:[...s.images]});
    for(const t of row.trash)trash.set(t.key,t)
   }
+  if(row.kind==='collection')collection={...collection,...row.collection};
   if(row.kind==='user'&&row.role==='remove'&&row.key)trash.set(row.key,{key:row.key,target:'user',id:row.email,label:row.email,expires:Date.parse(audit.time)+retentionMs,snapshot:{role:row.previous}});
   if(row.kind==='section')sections.set(row.id,{id:row.id,name:row.name,images:[],layout:row.layout||'gallery',text:row.text||''});
   if(row.kind==='section-content'&&sections.has(row.id))Object.assign(sections.get(row.id),{layout:row.layout,text:row.text});
@@ -83,7 +86,7 @@ function records(rows,trash=new Map()){
   }
  }
  if([...sections.values()].some(section=>section.id!==contact.id&&section.name===contact.name))sections.delete(contact.id);
- return {sections:[...sections.values()],categories:[...categories],products:[...products.values()],slides:[...slides.values()]}
+ return {collection,sections:[...sections.values()],categories:[...categories],products:[...products.values()],slides:[...slides.values()]}
 }
 function mediaIn(catalog,trash){
  const urls=new Set();
@@ -179,7 +182,7 @@ export async function handle(req,bucket,assets,context={}){
   return new Response(response.body,{status:response.status,headers})
  }
  if(req.method==='GET'){if(/^\/media\/[\w-]+\.(jpeg|png|webp)$/.test(path)){const active=records(await readEvents(bucket));if(!mediaIn(active,new Map()).has(path))return reply('',404);const obj=await bucket.get(path.slice(1));return obj?new Response(obj.body,{headers:{'Content-Type':'image/'+path.split('.').pop(),'X-Content-Type-Options':'nosniff'}}):reply('',404)}return assets(path)}
- if(req.method!=='POST'||!['/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
+ if(req.method!=='POST'||!['/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
  if(!req.headers.get('content-type')?.startsWith('application/json'))return reply('',415);
  const stream=req.body?.getReader();if(!stream)return reply('',400);let size=0,chunks=[];while(true){const {value,done}=await stream.read();if(done)break;size+=value.length;if(size>(path==='/api/inquiry'?12000:2850000)){await stream.cancel();return reply('รูปใหญ่เกินกำหนด',413)}chunks.push(value)}
@@ -200,7 +203,11 @@ export async function handle(req,bucket,assets,context={}){
  if((kind==='product'||(kind==='edit'&&data.target==='product'))&&price!==null&&(!Number.isSafeInteger(price)||price<1))return reply('กรุณาระบุราคาเป็นจำนวนเต็มบวก หรือเว้นว่าง',400);
  let row={kind,name};
  let description=name;
- if(kind==='restore'){
+ if(kind==='collection'){
+  const fields=['eyebrow','title','allLabel'];
+  if(fields.some(key=>typeof data[key]!=='string'||data[key].length>120)||!data.allLabel.trim())return reply('ตรวจสอบหัวข้อและชื่อปุ่มทั้งหมด (ไม่เกิน 120 ตัวอักษร)',400);
+  row={kind,collection:Object.fromEntries(fields.map(key=>[key,data[key].trim()]))};description='หัวข้อคอลเลกชัน'
+ }else if(kind==='restore'){
   const item=trash.get(data.key);
   if(!item||Date.now()>=item.expires)return reply('รายการหมดอายุหรือถูกกู้คืนแล้ว',410);
   if(item.target==='category'&&catalog.categories.includes(item.id))return reply('มีหมวดหมู่ชื่อนี้แล้ว กรุณาเปลี่ยนชื่อก่อนกู้คืน',409);

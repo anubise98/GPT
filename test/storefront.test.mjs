@@ -30,3 +30,28 @@ test('quote requests and edit history are private', async () => {
     assert.equal((await visit(path)).status, 401);
   }
 });
+
+test('collection headings survive saved snapshots and legacy snapshots receive defaults', async () => {
+  const initial = await (await visit('/api/catalog')).json();
+  for (const saved of [
+    {...initial, collection: {eyebrow: '', title: 'Updated collection', allLabel: 'View all'}},
+    Object.fromEntries(Object.entries(initial).filter(([key]) => key !== 'collection')),
+  ]) {
+    const bucket = {
+      list: async () => ({objects: [{key: 'records/1~state'}]}),
+      get: async () => ({json: async () => ({kind: 'state', catalog: saved, trash: [], ledger: []})}),
+    };
+    const response = await handle(new Request('https://store.example/api/catalog'), bucket, asset);
+    const catalog = await response.json();
+    assert.deepEqual(catalog.collection, saved.collection || initial.collection);
+  }
+});
+
+test('collection changes require authentication', async () => {
+  const response = await handle(new Request('https://store.example/api/collection', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: 'https://store.example'},
+    body: JSON.stringify({eyebrow: '', title: 'Changed', allLabel: 'All'}),
+  }), emptyBucket, asset);
+  assert.equal(response.status, 401);
+});
