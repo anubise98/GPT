@@ -136,7 +136,14 @@ function memberships(events,owner){
 }
 export async function handle(req,bucket,assets,context={}){
  const url=new URL(req.url),path=url.pathname;
- if(path==='/api/maintenance'&&req.method==='POST')return privateJson(await purgeExpired(bucket));
+ const maintenance=path==='/api/maintenance';
+ if(maintenance){
+  if(req.method!=='POST')return new Response(null,{status:405,headers:{Allow:'POST'}});
+  const authorization=req.headers.get('Authorization');
+  if(context.maintenanceToken&&authorization==='Bearer '+context.maintenanceToken){
+   return privateJson(await purgeExpired(bucket))
+  }
+ }
  if(path==='/login'&&req.method==='GET')return assets('/login.html');
  if(req.method==='GET'&&path==='/api/catalog')return privateJson(records(await readEvents(bucket)));
  const adminRoute=['/admin','/manage','/admin/classic'].includes(path.replace(/\/$/,''));
@@ -151,6 +158,10 @@ export async function handle(req,bucket,assets,context={}){
  if(path==='/api/session'&&req.method==='GET')return privateJson({admin:allowed,local:!!local});
  if(check&&!allowed&&adminRoute){const page=await assets('/login.html');const headers=new Headers(page.headers);headers.set('Cache-Control','private, no-store');return new Response(page.body,{headers})}
  if(check&&!allowed)return new Response('เฉพาะผู้ดูแลร้านที่ลงชื่อเข้าใช้',{status:context.userId?403:401,headers:{'Content-Type':'text/plain;charset=UTF-8','Cache-Control':'private, no-store'}});
+ if(maintenance){
+  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
+  return privateJson(await purgeExpired(bucket))
+ }
  if(req.method==='GET'&&path==='/api/local-users')return privateJson((await readEvents(bucket,'accounts/')).map(({username,role})=>({username,role})));
  if(req.method==='GET'&&path==='/api/trash'){
   const trash=new Map();records(events,trash);return privateJson([...trash.values()].filter(t=>Date.now()<t.expires).map(({snapshot,...item})=>item).reverse())
