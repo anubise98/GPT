@@ -1,0 +1,2 @@
+# Trash retention
+Use the current Site service credential from get_site for this private Site. Send it only in the OAI-Sites-Authorization Bearer header to the Site's current HTTPS origin. POST /api/maintenance with no body. The JSON field purged is the count of expired entries removed. Repeat once to confirm there is no remaining eligible batch. Do not log or persist credentials. Do not change Site access or source. Recovery stops at the stored deadline independently of the cleanup schedule.
