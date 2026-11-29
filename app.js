@@ -25,12 +25,22 @@ function field(form,label,type,options){const l=el('label',label),n=el(options?'
 const sectionGalleries=[];
 function renderSections(){
  for(const dispose of sectionGalleries.splice(0))dispose();
- const links=$('menuLinks'),sections=$('sections');links.replaceChildren();sections.replaceChildren();
+ const links=$('menuLinks'),sections=$('sections');sections.replaceChildren();
+ if(adminLayout)links.replaceChildren();
  const navLink=(id,name)=>{const a=el('a',name);a.href='#'+id;links.append(a)};
- navLink('catalog','คอลเลกชัน');
+ if(adminLayout)navLink('catalog','คอลเลกชัน');
+ else {
+  for(const link of links.querySelectorAll('a')){
+   const entry=data.sections.find(item=>item.name.trim()===link.textContent);
+   const fabric=link.textContent==='ผ้าตัดเสื้อ';
+   link.hash=entry?'gallery-'+entry.id:fabric?'fabrics':'catalog';
+   if(fabric)$('fabrics').hidden=!!entry;
+  }
+ }
  for(const entry of data.sections){
   const section=el('section');section.id='gallery-'+entry.id;section.className='wrap catalog portfolio';
-  navLink(section.id,entry.name);section.append(el('h2',entry.name));
+  if(adminLayout)navLink(section.id,entry.name);
+  section.append(el('h2',entry.name));
   if(entry.layout==='motion'){
    const gallery=el('figure');gallery.className='arc-gallery collection-slider';gallery.tabIndex=0;section.append(gallery);sections.append(section);
    const images=entry.images.map(item=>({image:item.src,name:item.caption||entry.name}));
