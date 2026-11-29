@@ -2,6 +2,10 @@ const $=id=>document.getElementById(id);
 const modal=$('modal'), panel=$('panel');
 const adminLayout=document.body.dataset.admin;
 const workspace=adminLayout==='workspace';
+if(!adminLayout){
+ const header=document.querySelector('header');
+ new ResizeObserver(()=>document.documentElement.style.setProperty('--header-height',header.offsetHeight+'px')).observe(header);
+}
 let data, filter='',isAdmin=false;
 function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n}
 function btn(label,action){const n=el('button',label);n.type='button';n.onclick=action;return n}
