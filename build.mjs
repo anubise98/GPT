@@ -1,4 +1,22 @@
 import fs from 'node:fs';
-const files={};for(const name of ['audit-export.mjs','index.html','workspace.html','classic.html','login.html','app.js','quote-pdf.js',...fs.readdirSync('vendor').map(n=>'vendor/'+n),...fs.readdirSync('assets').map(n=>'assets/'+n)])files['/'+name]=fs.readFileSync(name).toString('base64');
-const entry=fs.readFileSync('accounts.mjs','utf8')+'\n'+fs.readFileSync('handler.mjs','utf8').replace(/^import .*?;\r?\n/,'')+'\nconst files='+JSON.stringify(files)+';\n'+`export default {async scheduled(event,env,ctx){ctx.waitUntil(purgeExpired(env.BUCKET))},fetch(req,env){return handle(req,env.BUCKET,path=>{if(path==='/'||path==='/admin')path='/index.html';if(!Object.hasOwn(files,path))return reply('',404);return new Response(Uint8Array.from(atob(files[path]),c=>c.charCodeAt(0)),{headers:{'Content-Type':path.endsWith('.ttf')?'font/ttf':path.endsWith('.jpg')?'image/jpeg':(path.endsWith('.js')||path.endsWith('.mjs'))?'text/javascript;charset=utf-8':'text/html;charset=utf-8'}})},{userId:req.headers.get('oai-authenticated-user-id'),email:req.headers.get('oai-authenticated-user-email'),maintenanceToken:env.FORMWORK_MAINTENANCE_TOKEN,owner:env.FORMWORK_OWNER_EMAIL,ip:req.headers.get('cf-connecting-ip')})}}`;
+import {createHash} from 'node:crypto';
+const files={};for(const name of ['audit-export.mjs','index.html','workspace.html','classic.html','login.html','login.js','app.js','quote-pdf.js',...fs.readdirSync('vendor').map(n=>'vendor/'+n),...fs.readdirSync('assets').map(n=>'assets/'+n)])files['/'+name]=fs.readFileSync(name).toString('base64');
+const versions=Object.fromEntries(Object.entries(files).filter(([path])=>!path.endsWith('.html')).map(([path,data])=>[path,createHash('sha256').update(data,'base64').digest('hex').slice(0,20)]));
+for(const path of Object.keys(files).filter(path=>path.endsWith('.html'))){
+ const html=Buffer.from(files[path],'base64').toString('utf8').replace(/src="(\/[^"]+\.js)"/g,(match,src)=>versions[src]?'src="'+src+'?v='+versions[src]+'"':match);
+ files[path]=Buffer.from(html).toString('base64')
+}
+function staticAsset(path,req){
+ if(!Object.hasOwn(files,path))return reply('',404);
+ const ext=path.split('.').pop(),version=versions[path];
+ const mime={jpg:'image/jpeg',js:'text/javascript;charset=utf-8',mjs:'text/javascript;charset=utf-8',ttf:'font/ttf',html:'text/html;charset=utf-8',txt:'text/plain;charset=utf-8'};
+ const headers={'Content-Type':mime[ext]||'application/octet-stream'};
+ if(version){
+  headers.ETag='"'+version+'"';
+  headers['Cache-Control']=new URL(req.url).searchParams.get('v')===version?'public, max-age=31536000, immutable':'public, max-age=0, must-revalidate';
+  if(req.headers.get('If-None-Match')===headers.ETag)return new Response(null,{status:304,headers})
+ }
+ return new Response(Uint8Array.from(atob(files[path]),c=>c.charCodeAt(0)),{headers})
+}
+const entry=fs.readFileSync('accounts.mjs','utf8')+'\n'+fs.readFileSync('handler.mjs','utf8').replace(/^import .*?;\r?\n/,'')+'\nconst files='+JSON.stringify(files)+';\nconst versions='+JSON.stringify(versions)+';\n'+staticAsset.toString()+'\n'+`export default {async scheduled(event,env,ctx){ctx.waitUntil(purgeExpired(env.BUCKET))},fetch(req,env){return handle(req,env.BUCKET,path=>staticAsset(path,req),{userId:req.headers.get('oai-authenticated-user-id'),email:req.headers.get('oai-authenticated-user-email'),maintenanceToken:env.FORMWORK_MAINTENANCE_TOKEN,owner:env.FORMWORK_OWNER_EMAIL,ip:req.headers.get('cf-connecting-ip')})}}`;
 fs.mkdirSync('dist/server',{recursive:true});fs.writeFileSync('dist/server/index.js',entry);

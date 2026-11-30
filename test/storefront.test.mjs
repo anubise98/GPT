@@ -6,6 +6,29 @@ const emptyBucket = { list: async () => ({ objects: [] }) };
 const asset = path => new Response(path);
 const visit = path => handle(new Request('https://store.example' + path), emptyBucket, asset);
 
+
+test('gallery previews retain originals, fall back for old uploads, and require an active image', async () => {
+  const src='/media/fabric.png';
+  const catalog=await (await visit('/api/catalog')).json();
+  catalog.slides=[{id:'fabric',name:'Fabric',image:src}];
+  const objects=new Map([
+    ['records/1~state',{json:async()=>({kind:'state',catalog,trash:[],ledger:[]})}],
+    ['media/fabric.png',{body:'original'}]
+  ]);
+  const bucket={list:async({prefix})=>({objects:[...objects.keys()].filter(key=>key.startsWith(prefix)).map(key=>({key}))}),get:async key=>objects.get(key)};
+  const get=path=>handle(new Request('https://store.example'+path),bucket,asset);
+  assert.equal(await (await get(src+'?size=preview')).text(),'original');
+  objects.set('previews/fabric.png.webp',{body:'small'});
+  const preview=await get(src+'?size=preview');
+  assert.equal(preview.headers.get('Content-Type'),'image/webp');
+  assert.equal(await preview.text(),'small');
+  assert.equal(await (await get(src)).text(),'original');
+  catalog.slides=[];
+  objects.set('records/2~state',objects.get('records/1~state'));
+  assert.equal((await get(src+'?size=preview')).status,404);
+  assert.equal((await get('/api/preview-queue')).status,401);
+});
+
 test('a fresh store exposes its starter catalog', async () => {
   const response = await visit('/api/catalog');
   assert.equal(response.status, 200);

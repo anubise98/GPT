@@ -1,25 +1,51 @@
+const fontSheet=document.getElementById('storeFont');if(fontSheet)fontSheet.media='all';
 const $=id=>document.getElementById(id);
 const modal=$('modal'), panel=$('panel');
 const adminLayout=document.body.dataset.admin;
 const workspace=adminLayout==='workspace';
 if(!adminLayout){
  const header=document.querySelector('header');
+ const backToTop=$('backToTop');
+ function updateBackToTop(){backToTop.hidden=window.scrollY<100}
+ window.addEventListener('scroll',updateBackToTop,{passive:true});
+ window.addEventListener('pageshow',updateBackToTop);
+ updateBackToTop();
+ backToTop.addEventListener('click',()=>{
+  header.querySelector('.brand').focus({preventScroll:true});
+  window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+ });
  new ResizeObserver(()=>document.documentElement.style.setProperty('--header-height',header.offsetHeight+'px')).observe(header);
 }
 let data, filter='',isAdmin=false;
 function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n}
 function btn(label,action){const n=el('button',label);n.type='button';n.onclick=action;return n}
-function photo(src,alt,cl){if(!src){const empty=el('span','ยังไม่มีรูปสินค้า');empty.className='placeholder';return empty}const n=el('img');n.src=src;n.alt=alt;n.className=cl||'';return n}
+const previewUrl=src=>src?.startsWith('/media/')?src+'?size=preview':src;
+async function makePreview(file){
+ const bitmap=await createImageBitmap(file);
+ try{
+  const scale=Math.min(1,960/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.80));
+  if(!blob||blob.type!=='image/webp'||blob.size>1024*1024)throw Error('สร้างรูปตัวอย่างไม่ได้');
+  return blob
+ }finally{bitmap.close()}
+}
+function photo(src,alt,cl){if(!src){const empty=el('span','ยังไม่มีรูปสินค้า');empty.className='placeholder';return empty}const n=el('img');n.loading='lazy';n.decoding='async';n.src=cl==='detailimg'?src:previewUrl(src);n.alt=alt;n.className=cl||'';return n}
 function openPanel(title){panel.replaceChildren(el('h2',title));$('msg').textContent='';if(!workspace&&!modal.open)modal.showModal()}
 document.querySelector('.close')?.addEventListener('click',()=>modal.close());
-async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';if(!workspace){render();renderHero();renderSections()}}
+async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';if(workspace){$('adminBrand').textContent=data.hero.eyebrow}else{render();renderHero();renderSections()}}
 function render(){
- for(const [id,key] of [['collectionEyebrow','eyebrow'],['collectionTitle','title']]){
-  const heading=$(id);
-  if(heading){heading.textContent=data.collection[key];heading.hidden=!data.collection[key];}
+ for(const [id,text] of [['footerName',data.footer.name],['footerDescription',data.footer.description]]){
+  const node=$(id);node.textContent=text;node.hidden=!text
  }
- const filters=$('filters'),grid=$('grid');filters.replaceChildren();grid.replaceChildren();for(const c of ['',...data.categories]){const n=btn(c||data.collection.allLabel,()=>{filter=c;render()});n.setAttribute('aria-pressed',filter===c);filters.append(n)}
-for(const p of data.products.filter(p=>!filter||p.category===filter)){const n=btn('',()=>detail(p));n.className='card';n.append(photo(p.images[0],p.name),el('b',p.name),el('span',productSummary(p)));grid.append(n)}$('loadStatus').textContent=grid.children.length?'':'ยังไม่มีสินค้าในหมวดหมู่นี้'}
+ const copy=document.querySelector('.hero .copy');
+ const first=data.sections.find(s=>!s.parentId);
+ for(const [tag,key] of [['small','eyebrow'],['h1','title'],['p','description'],['a','button']]){
+  const node=copy.querySelector(tag);const text=el('span',data.hero[key]);text.style.fontSize=(data.hero.sizes?.[key]??100)+'%';node.replaceChildren(text);node.hidden=!data.hero[key]||(tag==='a'&&!first);
+  if(tag==='a'&&first)node.href='#'+(first.anchor||'gallery-'+first.id)
+ }
+}
 function productSummary(p,perUnit=false){
  const category=p.category||'ยังไม่จัดหมวดหมู่';
  if(p.price==null)return category;
@@ -35,34 +61,79 @@ const sectionGalleries=[];
 function renderSections(){
  for(const dispose of sectionGalleries.splice(0))dispose();
  const links=$('menuLinks'),sections=$('sections');sections.replaceChildren();
- if(adminLayout)links.replaceChildren();
- const navLink=(id,name)=>{const a=el('a',name);a.href='#'+id;links.append(a)};
- if(adminLayout)navLink('catalog','คอลเลกชัน');
- else {
-  for(const link of links.querySelectorAll('a:not([href="#contact"])')){
-   const entry=data.sections.find(item=>item.name.trim()===link.textContent);
-   const fabric=link.textContent==='ผ้าตัดเสื้อ';
-   link.hash=entry?'gallery-'+entry.id:fabric?'fabrics':'catalog';
-   if(fabric)$('fabrics').hidden=!!entry;
+ links.replaceChildren();
+ const events=new AbortController(),options={signal:events.signal},targets=new Map();
+ sectionGalleries.push(()=>events.abort());
+ let opened=null;
+ function closeMenu(){
+  if(!opened)return;
+  opened.list.hidden=true;opened.toggle.setAttribute('aria-expanded','false');opened=null
+ }
+ function navLink(id,name,children){
+  const group=el('div'),parent=el('a',name);group.className='top-menu';parent.href='#'+id;group.append(parent);links.append(group);
+  parent.addEventListener('click',closeMenu);
+  if(!children.length)return;
+  const list=el('div'),toggle=btn('',()=>{if(opened?.group===group)closeMenu();else openMenu()});
+  toggle.className='top-menu-toggle';toggle.setAttribute('aria-label','เมนูย่อย '+name);toggle.setAttribute('aria-expanded','false');
+  list.id='subnav-'+id;toggle.setAttribute('aria-controls',list.id);list.className='top-submenu';list.hidden=true;group.append(toggle,list);
+  function openMenu(){closeMenu();list.hidden=false;toggle.setAttribute('aria-expanded','true');opened={group,list,toggle}}
+  group.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')openMenu()});
+  group.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&opened?.group===group&&!group.contains(document.activeElement))closeMenu()});
+  group.addEventListener('focusout',e=>{if(opened?.group===group&&!group.contains(e.relatedTarget))closeMenu()});
+  for(const child of children){
+   const a=el('a',child.name),key='gallery-'+child.id;a.href='#'+key;list.append(a);
+   a.onclick=e=>{
+    if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+    e.preventDefault();if(location.hash!==a.hash)history.pushState(null,'',a.hash);
+    closeMenu();targets.get(key)?.(true)
+   }
   }
  }
- for(const entry of data.sections){
-  const section=el('section');section.id='gallery-'+entry.id;section.className='wrap catalog portfolio';
-  const contact=!adminLayout&&entry.name==='ติดต่อสอบถามการสั่งทำ';
-  const container=contact?$('contactContent'):sections;
-  if(contact){container.replaceChildren();section.className='';}
-  if(adminLayout)navLink(section.id,entry.name);
-  section.append(el('h2',entry.name));
-  if(entry.layout==='motion'){
-   const gallery=el('figure');gallery.className='arc-gallery collection-slider';gallery.tabIndex=0;section.append(gallery);container.append(section);
-   const images=entry.images.map(item=>({image:item.src,name:item.caption||entry.name}));
-   sectionGalleries.push(mountGallery(gallery,images,entry.name));continue
+ document.addEventListener('pointerdown',e=>{if(opened&&!opened.group.contains(e.target))closeMenu()},options);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&opened){const toggle=opened.toggle;closeMenu();toggle.focus()}},options);
+ const followHash=()=>targets.get(location.hash.slice(1))?.(false);
+ window.addEventListener('hashchange',followHash,options);
+
+ for(const entry of data.sections.filter(s=>!s.parentId)){
+  const section=el('section');section.id=entry.anchor||'gallery-'+entry.id;section.className='wrap catalog portfolio';
+  sections.append(section);section.append(el('h2',entry.name));
+  const children=data.sections.filter(s=>s.parentId===entry.id);
+  navLink(section.id,entry.name,children);
+  function renderContent(item,container){
+    if(item.layout==='text'||item.layout==='both'){const copy=el('p',item.text);copy.className='request-detail';container.append(copy)}
+    if(item.layout==='motion'){
+     const gallery=el('figure');gallery.className='arc-gallery collection-slider';gallery.tabIndex=0;container.append(gallery);
+     return mountGallery(gallery,item.images.map(i=>({image:i.src,name:i.caption||item.name,detail:i.detail})),item.name)
+    }else if(item.layout!=='text'){
+     const grid=el('div');grid.className='grid';container.append(grid);
+     for(const image of item.images){const figure=el('figure');const label=image.caption||item.name;const zoom=btn('',()=>showGalleryImage(image.src,label,image.detail,zoom.querySelector('img')));zoom.className='photo-zoom';zoom.append(photo(image.src,label));figure.append(zoom);if(image.caption)figure.append(el('figcaption',image.caption));grid.append(figure)}
+    }
+   return ()=>{}
   }
-  const grid=el('div');grid.className='grid';section.append(grid);
-  if(entry.layout==='text'||entry.layout==='both'){const copy=el('p',entry.text);copy.className='request-detail';section.insertBefore(copy,grid)}
-  for(const item of entry.layout==='text'?[]:entry.images){const figure=el('figure');figure.append(photo(item.src,item.caption||entry.name));if(item.caption)figure.append(el('figcaption',item.caption));grid.append(figure)}
-  container.append(section)
+  sectionGalleries.push(renderContent(entry,section));
+  if(children.length){
+   const filters=el('div'),content=el('div'),buttons=new Map();
+   filters.className='filters';section.append(filters,content);
+   let selectedId,dispose=()=>{};
+   function show(item){
+    if(selectedId===item.id)return;selectedId=item.id;
+    dispose();content.replaceChildren();
+    for(const [id,button] of buttons)button.setAttribute('aria-pressed',String(id===item.id));
+    dispose=renderContent(item,content)
+   }
+   for(const child of children){
+    const key='gallery-'+child.id,button=btn(child.name,()=>{
+     if(location.hash!=='#'+key)history.pushState(null,'','#'+key);
+     show(child)
+    });
+    button.id=key;buttons.set(child.id,button);filters.append(button);
+    targets.set(key,focus=>{show(child);if(focus)button.focus({preventScroll:true});filters.scrollIntoView({block:'start'})})
+   }
+   show(children.find(child=>location.hash==='#gallery-'+child.id)||children[0]);sectionGalleries.push(()=>dispose())
+  }
+  if(section.id==='contact')section.append(btn('ขอใบเสนอราคา',()=>quote()))
  }
+ followHash()
 }
 function quote(name=''){
  openPanel('ขอใบเสนอราคา');const f=el('form');f.className='panel';panel.append(f);
@@ -86,85 +157,268 @@ function menuContentFields(form){
  layout.onchange=()=>{label.hidden=['gallery','motion'].includes(layout.value)};layout.onchange();
  return {layout,text}
 }
-function collectionPanel(){
- const form=el('form');form.className='panel';panel.append(form);
- form.append(el('p','เว้นว่างเพื่อลบหัวข้อออกจากหน้าร้าน และกรอกใหม่เพื่อเพิ่มกลับ'));
- const inputs={};
- for(const [key,label] of [['eyebrow','หัวข้อย่อยด้านบน'],['title','หัวข้อคอลเลกชัน'],['allLabel','ชื่อปุ่มรวมสินค้า']]){
-  const input=field(form,label,'text');input.value=data.collection[key];input.maxLength=120;
-  input.required=key==='allLabel';inputs[key]=input;
+let selectedMenuId='';
+function detailField(container,value=''){
+ const label=el('label','คำอธิบายเมื่อเปิดรูป (ถ้ามี)'),input=el('textarea');
+ input.rows=2;input.maxLength=1200;input.placeholder='เช่น ผ้าออกซ์ฟอร์ด คอตตอน 100%';input.value=value;label.append(input);container.append(label);return input
+}
+function renderMenuPreview(preview,entry){
+ preview.replaceChildren(el('h3',entry.name));
+ const children=data.sections.filter(s=>s.parentId===entry.id);
+ for(const item of [entry,...children]){
+  if(item.parentId&&item!==entry)preview.append(el('h4',item.name));
+  if(item.text){const detail=el('p',item.text);detail.className='request-detail';preview.append(detail)}
+  if(item.images.length){
+   const tools=el('div');tools.className='bulk-photo-actions';
+   const clear=btn('ลบรูปทั้งหมดในหัวข้อนี้',async()=>{
+    const message='ย้ายรูปทั้ง '+item.images.length+' รูปใน “'+item.name+'” ไปถังขยะ? กู้คืนได้ภายใน 30 วัน';
+    if(!window.confirm(message))return;
+    clear.disabled=true;
+    try{await mutate('remove',{target:'section-photos',id:item.id,images:item.images.map(i=>i.src)},workspace?'menu-'+entry.id:'menus')}
+    catch(error){$('msg').textContent=error.message;clear.disabled=false}
+   });
+   tools.append(el('span','รูปในหมวดนี้ '+item.images.length+' รูป'),clear);preview.append(tools)
+  }
+  if(!item.images.length){
+   preview.append(el('p','ยังไม่มีรูปในหัวข้อนี้'));continue
+  }
+  const grid=el('div');grid.className='menu-preview-grid';preview.append(grid);
+  for(const image of item.images){
+   const card=el('figure'),img=photo(image.src,image.caption||item.name);
+   img.loading='lazy';card.append(img);
+   if(image.caption)card.append(el('figcaption',image.caption));
+   const controls=el('div');controls.className='photo-actions';
+   const remove=btn('ลบรูป',()=>{
+    const confirm=btn('ยืนยันลบรูป',async()=>{
+     confirm.disabled=true;
+     try{await mutate('remove',{target:'section-photo',id:item.id,image:image.src},workspace?'menu-'+entry.id:'menus')}
+     catch(error){$('msg').textContent=error.message;confirm.disabled=false}
+    });
+    controls.replaceChildren(el('p','ย้ายรูปนี้ไปถังขยะ?'),confirm,btn('ยกเลิก',()=>controls.replaceChildren(saveDetail,remove)))
+   });
+   const detail=detailField(card,image.detail),saveDetail=btn('บันทึก',async()=>{
+    saveDetail.disabled=true;
+    try{const value=detail.value.trim();await postChange('photo-detail',{id:item.id,image:image.src,detail:value});image.detail=value;saveDetail.disabled=detail.value.trim()===value;$('msg').textContent='บันทึกคำอธิบายแล้ว'}
+    catch(error){$('msg').textContent=error.message;saveDetail.disabled=false}
+   });
+   remove.className='delete-photo';saveDetail.disabled=true;
+   detail.oninput=()=>{saveDetail.disabled=detail.value.trim()===(image.detail||'')};
+   controls.append(saveDetail,remove);card.append(controls);grid.append(card)
+  }
  }
- const save=el('button','บันทึกหัวข้อ');form.append(save);
- form.onsubmit=async e=>{
-  e.preventDefault();save.disabled=true;
-  try{await mutate('collection',Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value])),'collection')}
+}
+function sizeField(form,label,value=100){
+ const input=field(form,label+' (%)','number');input.min=50;input.max=200;input.step=1;input.value=value;return input
+}
+function footerPanel(){
+ const form=el('form');form.className='panel';panel.append(form);
+ const name=field(form,'ชื่อร้านในส่วนท้าย','text');name.required=false;name.maxLength=120;name.value=data.footer.name;
+ const label=el('label','ข้อความใต้ชื่อร้าน'),description=el('textarea');
+ description.rows=3;description.maxLength=1200;description.value=data.footer.description;label.append(description);form.append(label);
+ const save=el('button','บันทึกส่วนท้ายเว็บไซต์');form.append(save);
+ form.onsubmit=async event=>{
+  event.preventDefault();save.disabled=true;
+  try{await mutate('footer',{name:name.value,description:description.value},'footer')}
   catch(error){$('msg').textContent=error.message;save.disabled=false}
- };
- panel.append(el('h3','หมวดหมู่ย่อย'));
- const add=el('form');add.className='panel';panel.append(add);
- const name=field(add,'ชื่อหมวดหมู่ใหม่','text');name.maxLength=80;
- const create=el('button','เพิ่มหมวดหมู่');add.append(create);
- add.onsubmit=async e=>{
-  e.preventDefault();create.disabled=true;
-  try{await mutate('category',{name:name.value},'collection')}
-  catch(error){$('msg').textContent=error.message;create.disabled=false}
- };
- panel.append(el('p','เมื่อลบหมวดหมู่ สินค้ายังคงอยู่ในหน้ารวมสินค้า'));
- for(const id of data.categories)removeRow('collection',id,{target:'category',id});
+ }
 }
-function menuPanel(){
- const create=el('form');create.className='panel';panel.append(create);
- const name=field(create,'ชื่อเมนูใหม่','text');name.placeholder='ผลงานของเรา';name.maxLength=80;
- const fields=menuContentFields(create);const add=el('button','เพิ่มเมนู');create.append(add);
- create.onsubmit=async e=>{e.preventDefault();add.disabled=true;try{await mutate('section',{name:name.value,layout:fields.layout.value,text:fields.text.value},'menus')}catch(err){$('msg').textContent=err.message;add.disabled=false}};
- if(!data.sections.length)return;
- const edit=el('form');edit.className='panel';panel.append(el('hr'),edit);
- const selected=field(edit,'แก้ไขเนื้อหาเมนู','',data.sections.map(s=>s.name)),settings=menuContentFields(edit);
- selected.onchange=()=>{const s=data.sections[selected.selectedIndex];settings.layout.value=s.layout||'gallery';settings.text.value=s.text||'';settings.layout.onchange()};selected.onchange();
- edit.append(el('button','บันทึกรูปแบบและข้อความ'));edit.onsubmit=async e=>{e.preventDefault();try{await mutate('section-content',{id:data.sections[selected.selectedIndex].id,text:settings.text.value,layout:settings.layout.value},'menus')}catch(err){$('msg').textContent=err.message}};
+function heroPanel(){
+ const form=el('form');form.className='panel';panel.append(form);
+ const inputs={},sizes={};
+ for(const [key,label,max] of [['eyebrow','ข้อความเหนือหัวเรื่อง',100],['title','หัวเรื่องหลัก',160],['description','คำอธิบาย',1200],['button','ข้อความบนปุ่ม',80]]){
+  const wrapper=el('label',label),input=el(key==='description'||key==='title'?'textarea':'input');
+  input.value=data.hero[key];input.maxLength=max;wrapper.append(input);form.append(wrapper);inputs[key]=input;
+  sizes[key]=sizeField(form,'ขนาดตัวอักษร'+label,data.hero.sizes?.[key])
+ }
+ const save=el('button','บันทึกข้อความหน้าแรก');form.append(save);
+ form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{
+  await mutate('hero',{...Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value])),sizes:Object.fromEntries(Object.entries(sizes).map(([key,input])=>[key,input.valueAsNumber]))},'hero')
+ }catch(error){$('msg').textContent=error.message;save.disabled=false}}
+}
+let preparingPreviews=false;
+function menuPanel(direct=false){
+ if(!direct){
+  const status=el('p');status.setAttribute('role','status');
+  const prepare=btn('สร้างรูปตัวอย่างสำหรับรูปเดิม',async()=>{
+   if(preparingPreviews)return;preparingPreviews=true;prepare.disabled=true;
+   try{
+    const response=await fetch('/api/preview-queue');if(!response.ok)throw Error('โหลดรายการรูปไม่สำเร็จ');
+    const paths=await response.json();let done=0,failed=0;
+    for(const [index,src] of paths.entries()){
+     status.textContent='กำลังปรับรูป '+(index+1)+' / '+paths.length;
+     try{const original=await fetch(src);if(!original.ok)throw Error();const image=await makePreview(await original.blob());await postChange('photo-preview',{src,image});done++}catch{failed++}
+    }
+    status.textContent=paths.length?'สร้างรูปตัวอย่างแล้ว '+done+' รูป · ไม่สำเร็จ '+failed+' รูป':'รูปเดิมมีรูปตัวอย่างครบแล้ว'
+   }catch(error){status.textContent=error.message}finally{preparingPreviews=false;prepare.disabled=false}
+  });
+  panel.append(prepare,status)
+ }
 
+ const create=el('form');create.className='panel';panel.append(create);
+ const roots=data.sections.filter(s=>!s.parentId);
+ const parents=field(create,'ตำแหน่งเมนู','',['เมนูหลัก',...roots.map(s=>'เมนูย่อยของ '+s.name)]);
+ const name=field(create,'ชื่อเมนูใหม่','text');name.maxLength=80;
+ const fields=menuContentFields(create);const add=el('button','เพิ่มเมนู');create.append(add);
+ create.onsubmit=async e=>{e.preventDefault();add.disabled=true;try{await mutate('section',{parentId:roots[parents.selectedIndex-1]?.id||'',name:name.value,layout:fields.layout.value,text:fields.text.value},'menus')}catch(err){$('msg').textContent=err.message;add.disabled=false}};
+ if(!roots.length)return;
+ const entries=roots.flatMap(s=>[s,...data.sections.filter(c=>c.parentId===s.id)]);
+ const labels=entries.map(s=>s.parentId?roots.find(p=>p.id===s.parentId).name+' › '+s.name:s.name);
+ const edit=el('form');edit.className='panel';panel.append(el('hr'),edit);
+ const selected=field(edit,'เลือกเมนูที่ต้องการจัดการ','',labels),title=field(edit,'ชื่อเมนู','text'),settings=menuContentFields(edit);
+ const preview=el('section');preview.className='menu-preview';edit.insertBefore(preview,title.parentNode);
+ if(direct)panel.insertBefore(edit,create);
+ title.maxLength=80;
+ const current=()=>entries[selected.selectedIndex];
+ const portfolio=roots.find(s=>s.order===0||s.id==='portfolio'||s.name==='ผลงานของเรา');
+ const initial=entries.find(s=>s.id===selectedMenuId)||portfolio||entries[0];
+ selected.selectedIndex=entries.indexOf(initial);
+ selected.onchange=()=>{const s=current();selectedMenuId=s.id;menu.selectedIndex=selected.selectedIndex;renderMenuPreview(preview,s);title.value=s.name;settings.layout.value=s.layout||'gallery';settings.text.value=s.text||'';settings.layout.onchange()};
+ edit.append(el('button','บันทึกการแก้ไข'));
+ edit.onsubmit=async e=>{e.preventDefault();try{await mutate('section-content',{id:current().id,name:title.value,text:settings.text.value,layout:settings.layout.value},'menus')}catch(err){$('msg').textContent=err.message}};
+ edit.append(btn('ลบเมนู',async()=>{const s=current();if(!confirm('ย้าย “'+s.name+'” และเมนูย่อยไปถังขยะ?'))return;
+  try{await mutate('remove',{target:'section',id:s.id},'menus')}catch(err){$('msg').textContent=err.message}
+ }));
  const form=el('form');form.className='panel';panel.append(el('hr'),form);
- const menu=field(form,'เพิ่มรูปให้เมนู','',data.sections.map(s=>s.name)),file=fileField(form),caption=field(form,'คำบรรยายภาพ (ถ้ามี)','text');caption.required=false;caption.maxLength=160;
- const save=el('button','เพิ่มรูปในเมนู');form.append(save);
- form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await mutate('section-photo',{id:data.sections[menu.selectedIndex].id,caption:caption.value,image:await readFile(file)},'menus')}catch(err){$('msg').textContent=err.message;save.disabled=false}}
+ form.classList.add('batch-upload');form.append(el('h3','เพิ่มรูปในหมวด'));
+ const menu=field(form,'หมวดปลายทาง','',labels);
+ menu.onchange=()=>{selected.selectedIndex=menu.selectedIndex;selected.onchange()};selected.onchange();
+ const picker=fileField(form);picker.multiple=true;picker.required=false;
+ const common=field(form,'คำอธิบายร่วม (ถ้ามี)','text');common.required=false;common.maxLength=1200;
+ const queue=[],list=el('div'),summary=el('p');summary.setAttribute('role','status');list.className='upload-list';
+ let busy=false;
+ const fill=btn('เติมเฉพาะรูปที่ยังว่าง',()=>{for(const row of queue)if(!row.done&&!row.detail.value.trim())row.detail.value=common.value});
+ const send=el('button');form.append(fill,list,summary,send);
+ function update(){
+  const pending=queue.filter(row=>!row.done).length;
+  send.textContent='อัปโหลด '+pending+' รูป';send.disabled=busy||!pending;
+  for(const control of [picker,menu,selected,common,fill])control.disabled=busy;
+  for(const row of queue){row.retry.disabled=busy;row.remove.disabled=busy;row.detail.disabled=busy||row.done;row.caption.disabled=busy||row.done}
+ }
+ picker.onchange=()=>{
+  for(const file of picker.files){
+   const card=el('article'),url=URL.createObjectURL(file),img=photo(url,file.name);
+   img.onload=img.onerror=()=>URL.revokeObjectURL(url);
+   const body=el('div'),name=el('strong',file.name);card.append(img,body);body.append(name);
+   const caption=field(body,'คำบรรยายภาพ (ถ้ามี)','text');caption.required=false;caption.maxLength=160;
+   const detail=detailField(body),status=el('p','รออัปโหลด');status.setAttribute('role','status');
+   const row={file,card,caption,detail,status,meter:uploadMeter(body,file),done:false,id:crypto.randomUUID()};
+   row.retry=btn('ลองอีกครั้ง',()=>run([row]));row.retry.hidden=true;
+   row.remove=btn('เอาออก',()=>{queue.splice(queue.indexOf(row),1);card.remove();update()});
+   body.append(status,row.retry,row.remove);list.append(card);queue.push(row)
+  }
+  picker.value='';update()
+ };
+ async function run(rows){
+  if(busy)return;busy=true;update();
+  const target=entries[menu.selectedIndex].id;
+  for(const row of rows){
+   if(row.done)continue;
+   row.meter(0);row.status.textContent='กำลังเตรียมและอัปโหลด';row.retry.hidden=true;
+   try{
+    const image=await readImage(row.file);
+    await postChange('section-photo',{id:row.target||target,uploadId:row.id,caption:row.caption.value,detail:row.detail.value,image},row.meter);
+    row.done=true;row.status.textContent='อัปโหลดแล้ว';row.remove.hidden=true
+   }catch(error){row.target ||= target;row.status.textContent=error.message;row.retry.hidden=false}
+  }
+  try{await refresh();const active=data.sections.find(s=>s.id===current().id);if(active)renderMenuPreview(preview,active)}
+  catch(error){$('msg').textContent=error.message}
+  summary.textContent='อัปโหลดสำเร็จ '+queue.filter(row=>row.done).length+' จาก '+queue.length+' รูป';
+  busy=false;update()
+ }
+ form.onsubmit=e=>{e.preventDefault();run(queue.filter(row=>!row.done))};update()
 }
-function fileField(form){const n=field(form,'รูปสินค้า (JPG, PNG, WebP สูงสุด 2 MB)','file');n.accept='image/jpeg,image/png,image/webp';return n}
-async function readFile(n){const f=n.files[0];if(f.size>2097152)throw Error('กรุณาเลือกรูปขนาดไม่เกิน 2 MB');return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(Error('อ่านรูปไม่สำเร็จ'));r.readAsDataURL(f)})}
+function fileField(form){const n=field(form,'รูปภาพ (JPG, PNG, WebP สูงสุด 20 MB)','file');n.accept='image/jpeg,image/png,image/webp';return n}
+const fileMeters=new WeakMap();
+function uploadMeter(parent,file){
+ const box=el('div'),bar=el('progress'),label=el('span','0%');
+ bar.max=100;bar.value=0;bar.setAttribute('aria-label','อัปโหลด '+file.name);
+ bar.style.cssText='width:min(100%,18rem);accent-color:#22694f';box.style.cssText='display:flex;align-items:center;gap:.75rem;margin-block:.5rem';
+ box.append(bar,label);parent.append(box);
+ return (percent,saved=false)=>{if(percent===null){bar.removeAttribute('value');label.textContent='กำลังส่ง'}else{bar.value=percent;label.textContent=saved?'100%':percent===100?'100% · กำลังบันทึก':percent+'%'}}
+}
+function readFile(n){
+ const file=readImage(n.files[0]);
+ n.parentElement.parentElement.querySelector('[data-single-meter]')?.remove();
+ const holder=el('div');holder.dataset.singleMeter='';n.parentElement.after(holder);
+ fileMeters.set(file,uploadMeter(holder,file));return file
+}
+function readImage(f){if(f.size>20*1024*1024)throw Error('กรุณาเลือกรูปขนาดไม่เกิน 20 MB');return f}
 const adminGroups=[
- ['งานขาย',[['requests','คำขอใบเสนอราคา']]],
- ['สินค้า',[['remove','รายการสินค้าและหมวดหมู่'],['product','เพิ่มสินค้า'],['photo','เพิ่มรูปสินค้า'],['category','เพิ่มหมวดหมู่']]],
- ['หน้าร้าน',[['collection','หัวข้อคอลเลกชันและหมวดหมู่'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
+ ['คลังรูปตามหมวด',[]],
+ ['หน้าร้าน',[['hero','ข้อความหน้าแรก'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
  ['ดูแลระบบ',[['users','ผู้ใช้งาน'],['trash','ถังขยะ'],['history','ประวัติการแก้ไข']]]
 ];
-function setupNavigation(){
+function renderNavigation(){
+ $('adminNav').replaceChildren();
  for(const [group,items] of adminGroups){
   const section=el('section');section.append(el('h2',group));
   for(const [key,label] of items){const link=el('a',label);link.href='#'+key;link.dataset.mode=key;section.append(link)}
+  if(group==='คลังรูปตามหมวด'){
+   for(const root of data.sections.filter(s=>!s.parentId)){
+    for(const item of [root,...data.sections.filter(s=>s.parentId===root.id)]){
+     const link=el('a',item.name);link.dataset.mode='menu-'+item.id;link.href='#'+link.dataset.mode;
+     if(item.parentId)link.style.paddingInlineStart='2.25rem';
+     section.append(link)
+    }
+   }
+  }
   $('adminNav').append(section)
  }
- window.addEventListener('hashchange',()=>admin(location.hash.slice(1)||'requests'))
+
 }
-function admin(mode='product'){
+function admin(mode='menus'){
  if(!data||!isAdmin)return;
+ if(['collection','product','photo','category','remove'].includes(mode))mode='menus';
  if(workspace){
+  renderNavigation();
   const links=Array.from($('adminNav').querySelectorAll('a'));
   const active=links.find(a=>a.dataset.mode===mode)||links[0];mode=active.dataset.mode;
   for(const a of links){if(a===active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}
-  openPanel(active.textContent);document.title=active.textContent+' · Formwork';
+  openPanel(active.textContent);document.title=[active.textContent,data.hero.eyebrow].filter(Boolean).join(' · ');
   if(location.hash!=='#'+mode)history.replaceState(null,'','#'+mode)
- }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['collection','หัวข้อคอลเลกชันและหมวดหมู่'],['product','เพิ่มสินค้า'],['photo','เพิ่มรูป'],['category','เพิ่มหมวดหมู่'],['slides','สไลด์หน้าแรก'],['remove','แก้ไข / ลบรายการ'],['trash','ถังขยะ'],['requests','คำขอใบเสนอราคา'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='collection')return collectionPanel();if(mode==='menus')return menuPanel();if(['users','history','requests','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
+  if(mode.startsWith('menu-')){selectedMenuId=mode.slice(5);return menuPanel(true)}
+ }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['hero','ข้อความหน้าแรก'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='menus')return menuPanel();if(['users','history','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
 if(mode==='category'){const name=field(f,'ชื่อหมวดหมู่','text');name.maxLength=80;payload=()=>({name:name.value})}
 if(mode==='product'){const name=field(f,'ชื่อรุ่นเสื้อ','text'),category=field(f,'หมวดหมู่','',data.categories),price=priceField(f),file=fileField(f);name.maxLength=80;payload=async()=>({name:name.value,category:category.value,price:price.value===''?null:price.valueAsNumber,image:await readFile(file)})}
 if(mode==='photo'){const item=field(f,'เพิ่มรูปให้สินค้า','',data.products.map(p=>p.name));const file=fileField(f);payload=async()=>({id:data.products[item.selectedIndex].id,image:await readFile(file)})}
-const save=el('button','บันทึก');f.append(save);f.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const r=await fetch('/api/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(await payload())});if(!r.ok)throw Error(await r.text());await refresh();admin(mode);$('msg').textContent='บันทึกแล้ว'}catch(err){$('msg').textContent=err.message}finally{save.disabled=false}}}
+const save=el('button','บันทึก');f.append(save);f.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await postChange(mode,await payload());await refresh();admin(mode);$('msg').textContent='บันทึกแล้ว'}catch(err){$('msg').textContent=err.message}finally{save.disabled=false}}}
 let disposeHero;
 function renderHero(){
  const gallery=document.querySelector('.hero .arc-gallery');if(!gallery)return;
  disposeHero?.();gallery.closest('.hero').classList.toggle('no-slides',!data.slides.length);
  disposeHero=mountGallery(gallery,data.slides,'ภาพตัวอย่างเสื้อเชิ้ต')
 }
+let galleryRequest=0;
+function showGalleryImage(src,name,detail='',thumbnail){
+ const request=++galleryRequest;
+ let viewer=$('galleryViewer');
+ if(!viewer){
+  viewer=el('dialog');viewer.id='galleryViewer';viewer.setAttribute('aria-label','ภาพขยาย');
+  const close=btn('ปิด',()=>viewer.close());
+  const status=el('div');status.setAttribute('role','status');viewer.append(close,el('img'),status);document.body.append(viewer);
+  viewer.addEventListener('close',()=>{galleryRequest++});
+  viewer.addEventListener('click',event=>{
+   if(event.target!==viewer)return;
+   const box=viewer.getBoundingClientRect();
+   if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)viewer.close()
+  })
+ }
+ const image=thumbnail?.cloneNode(false)||el('img');
+ image.removeAttribute('class');image.removeAttribute('style');image.loading='eager';image.alt=name;
+ if(!thumbnail)image.src=previewUrl(src);
+ viewer.querySelector('img').replaceWith(image);
+ const status=viewer.querySelector('[role=status]');status.textContent='กำลังโหลดภาพขนาดเต็ม…';
+ viewer.querySelector('p')?.remove();
+ if(typeof detail==='string'&&detail.trim())viewer.append(el('p',detail));
+ if(!viewer.open)viewer.showModal();document.dispatchEvent(new Event('gallery-preview-open'));
+ const full=new Image();full.alt=name;
+ full.onload=()=>{if(request===galleryRequest&&viewer.open){image.replaceWith(full);status.textContent=''}};
+ full.onerror=()=>{if(request===galleryRequest&&viewer.open)status.textContent='โหลดภาพขนาดเต็มไม่สำเร็จ'};
+ full.src=src
+}
 function mountGallery(gallery,items,label){
  const straight=gallery.classList.contains('collection-slider');
+ const scale=data.slideSizes[straight?'galleries':'home']/100;gallery.style.setProperty('--slide-scale',scale);
  gallery.replaceChildren();gallery.hidden=!items.length;if(!items.length)return ()=>{};
  const track=el('div');track.className='arc-track';gallery.append(track);
  gallery.setAttribute('aria-label',label+' — '+items.map(i=>i.name).join(', '));
@@ -177,37 +431,70 @@ function mountGallery(gallery,items,label){
    const step=slot+Math.floor(offset);
    const x=(slot-offset%1)*spacing,ratio=x/half;
    const item=items[(step%items.length+items.length)%items.length];
-   if(node.getAttribute('src')!==item.image)node.src=item.image;
+   const src=previewUrl(item.image);if(node.getAttribute('src')!==src)node.src=src;
+   if(node.dataset.itemIndex!==String((step%items.length+items.length)%items.length))node.dataset.itemIndex=String((step%items.length+items.length)%items.length);
+   if(node.alt!==item.name)node.alt=item.name;
    node.style.transform=straight?'translateX('+x+'px)':'translate3d('+(x-width/2)+'px,'+(ratio*ratio*width*.34)+'px,0) rotate('+(ratio*15)+'deg)'
   }
  }
  function animate(now){
-  if(!visible||document.hidden||modal.open||reduced.matches||gallery.matches(':hover, :focus-within')||items.length<2)return;
+  if(!visible||document.hidden||modal.open||reduced.matches||(!$('galleryViewer')?.open&&gallery.matches(':hover, :focus-within'))||items.length<2)return;
   if(lastTime)offset=(offset+Math.min(now-lastTime,80)*.00009)%items.length;
   lastTime=now;paint();frame=requestAnimationFrame(animate)
  }
  function resume(){cancelAnimationFrame(frame);lastTime=0;frame=requestAnimationFrame(animate)}
  function resize(){
-  half=gallery.clientWidth/2;if(!half)return;
+  if(!visible)return;half=gallery.clientWidth/2;if(!half)return;
   if(straight){
    const mobile=matchMedia('(max-width:760px)').matches;
    const columns=mobile?2:3,gap=mobile?12:24;
-   width=(gallery.clientWidth-gap*(columns-1))/columns;spacing=width+gap;
-  }else{width=Math.min(380,Math.max(148,half*.42));spacing=width*1.10}
+   width=(gallery.clientWidth-gap*(columns-1))/columns*scale;spacing=width+gap;
+  }else{width=Math.min(380,Math.max(148,half*.42))*scale;spacing=width*1.10}
   gallery.style.setProperty('--card-width',width+'px');
   const slots=items.length===1?1:(straight?2*Math.ceil(gallery.clientWidth/spacing)+3:2*Math.ceil(half/spacing)+5);
   if(track.children.length!==slots){track.replaceChildren();for(let i=0;i<slots;i++){const img=el('img');img.className='arc-card';img.draggable=false;img.alt='';track.append(img)}}
   paint();resume()
  }
- gallery.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();offset=(Math.floor(offset)+(e.key==='ArrowRight'?1:-1)+items.length)%items.length;paint()},options);
+ gallery.tabIndex=0;
+ gallery.addEventListener('click',event=>{
+  const image=event.target.closest('img.arc-card');
+  if(image){const item=items[image.dataset.itemIndex];showGalleryImage(item.image,image.alt,item.detail,image)}
+ },options);
+ document.addEventListener('gallery-preview-open',resume,options);
+ gallery.addEventListener('keydown',e=>{
+  if(e.key==='Enter'||e.key===' '){
+   e.preventDefault();const item=items[Math.floor(offset)%items.length];showGalleryImage(item.image,item.name,item.detail);return
+  }
+  if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();offset=(Math.floor(offset)+(e.key==='ArrowRight'?1:-1)+items.length)%items.length;paint()},options);
  gallery.addEventListener('pointerleave',resume,options);gallery.addEventListener('focusout',resume,options);modal.addEventListener('close',resume,options);document.addEventListener('visibilitychange',resume,options);reduced.addEventListener('change',resume,options);
  const size=new ResizeObserver(resize);size.observe(gallery);
- const view=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;resume()});view.observe(gallery);
+ const view=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;if(visible)resize();else resume()});view.observe(gallery);
  resize();return ()=>{listeners.abort();size.disconnect();view.disconnect();cancelAnimationFrame(frame)}
 }
+function sendUpload(route,form,report){
+ return new Promise((resolve,reject)=>{
+  const request=new XMLHttpRequest();
+  request.upload.onprogress=event=>report(event.lengthComputable?Math.floor(event.loaded*100/event.total):null);
+  request.upload.onload=()=>report(100);
+  request.onload=()=>{if(request.status>=200&&request.status<300)resolve();else reject(Error(request.responseText||'อัปโหลดไม่สำเร็จ'))};
+  request.onerror=request.onabort=()=>reject(Error('การอัปโหลดขาดการเชื่อมต่อ กรุณาลองอีกครั้ง'));
+  request.open('POST','/api/'+route);request.send(form)
+ })
+}
+async function postChange(route,body,meter=fileMeters.get(body.image)){
+ let options;
+ if(body.image instanceof Blob){
+  const {image,...metadata}=body,form=new FormData();
+  form.append('metadata',JSON.stringify(metadata));form.append('image',image);
+  if(route!=='photo-preview'){try{form.append('preview',await makePreview(image),'preview.webp')}catch{/* Fall back to the original when encoding is unavailable. */}}
+  if(meter){await sendUpload(route,form,meter);meter(100,true);return}
+  options={method:'POST',body:form}
+ }else options={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+ const r=await fetch('/api/'+route,options);
+ if(!r.ok)throw Error(await r.text())
+}
 async function mutate(route,body,mode){
- const r=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- if(!r.ok)throw Error(await r.text());await refresh();admin(mode);$('msg').textContent='บันทึกแล้ว'
+ await postChange(route,body);await refresh();admin(mode);$('msg').textContent='บันทึกแล้ว'
 }
 function removeRow(mode,label,body,image){
  const row=el('div');row.className='manage-row';if(image)row.append(photo(image,label));
@@ -223,7 +510,7 @@ function editItem(mode,label,item,image){
  openPanel('แก้ไข '+label);
  const form=el('form');form.className='panel';panel.append(form);
  if(image)form.append(photo(image,label,'detailimg'));
- let name,category,price,file;
+ let name,category,price,file,detail;
  if(target!=='photo'){
   name=field(form,target==='slide'?'คำบรรยายภาพ':target==='category'?'ชื่อหมวดหมู่':'ชื่อรุ่นเสื้อ','text');
   name.maxLength=80;name.value=label
@@ -233,12 +520,14 @@ function editItem(mode,label,item,image){
   category.options[0].value='';category.options[0].textContent='ไม่จัดหมวดหมู่';category.value=product.category;
   price=priceField(form);price.value=product.price??''
  }
+ if(target==='slide')detail=detailField(form,data.slides.find(s=>s.id===id)?.detail);
  if(target==='slide'||target==='photo'){file=fileField(form);file.required=target==='photo'}
  const save=el('button','บันทึกการแก้ไข');form.append(save,btn('ยกเลิก',()=>admin(mode)));
  form.onsubmit=async e=>{
   e.preventDefault();save.disabled=true;
   try{
    const body={target,id};
+   if(detail)body.detail=detail.value;
    if(name)body.name=name.value;
    if(price){body.price=price.value===''?null:price.valueAsNumber;body.category=category.value}
    if(target==='photo')body.previous=image;
@@ -248,34 +537,39 @@ function editItem(mode,label,item,image){
  }
 }
 function removalPanel(){
+
  panel.append(el('h3','สินค้า'));for(const p of data.products)removeRow('remove',p.name,{target:'product',id:p.id},p.images[0]);
  panel.append(el('h3','รูปสินค้า'));for(const p of data.products)p.images.forEach((image,i)=>removeRow('remove',p.name+' · ภาพ '+(i+1),{target:'photo',id:p.id,image},image));
  panel.append(el('h3','หมวดหมู่'),el('p','เมื่อลบหมวดหมู่ สินค้าในหมวดนั้นจะยังแสดงในหน้ารวมสินค้า'));
  for(const id of data.categories)removeRow('remove',id,{target:'category',id})
 }
 function slidePanel(){
+ const settings=el('form');settings.className='panel';panel.append(settings);
+ const home=sizeField(settings,'ขนาดรูปสไลด์หน้าแรก',data.slideSizes.home),galleries=sizeField(settings,'ขนาดรูปสไลด์ในหมวด',data.slideSizes.galleries);
+ const apply=el('button','บันทึกขนาดรูป');settings.append(apply);
+ settings.onsubmit=async e=>{e.preventDefault();apply.disabled=true;try{await mutate('slide-sizes',{home:home.valueAsNumber,galleries:galleries.valueAsNumber},'slides')}catch(err){$('msg').textContent=err.message;apply.disabled=false}};
  const form=el('form');form.className='panel';panel.append(form);
- const name=field(form,'คำบรรยายภาพ','text');name.maxLength=80;const file=fileField(form),save=el('button','เพิ่มภาพสไลด์');form.append(save);
- form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await mutate('slide',{name:name.value,image:await readFile(file)},'slides')}catch(err){$('msg').textContent=err.message;save.disabled=false}};
+ const name=field(form,'คำบรรยายภาพ','text');name.maxLength=80;const detail=detailField(form),file=fileField(form),save=el('button','เพิ่มภาพสไลด์');form.append(save);
+ form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await mutate('slide',{name:name.value,detail:detail.value,image:await readFile(file)},'slides')}catch(err){$('msg').textContent=err.message;save.disabled=false}};
  for(const item of data.slides)removeRow('slides',item.name,{target:'slide',id:item.id},item.image)
 }
 const roles={owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม',remove:'ลบสิทธิ์'};
-const actions={collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
+const actions={'empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
 async function loadManagement(mode,area){
  const r=await fetch('/api/'+mode,{cache:'no-store'});if(!r.ok)throw Error(await r.text());const rows=await r.json();
  if(mode==='trash'){
   if(!rows.length)area.append(el('p','ถังขยะว่าง'));
+  if(rows.length){
+   const controls=el('div'),clear=btn('ล้างถังขยะทั้งหมด',()=>{
+    const confirm=btn('ยืนยันลบถาวร',async()=>{
+     confirm.disabled=cancel.disabled=true;
+     try{await mutate('empty-trash',{confirm:true,keys:rows.map(row=>row.key)},'trash')}catch(error){$('msg').textContent=error.message;confirm.disabled=cancel.disabled=false}
+    }),cancel=btn('ยกเลิก',()=>controls.replaceChildren(clear));
+    controls.replaceChildren(el('p','ลบถาวร '+rows.length+' รายการในถังขยะ? เมื่อยืนยันแล้วจะกู้คืนไม่ได้'),confirm,cancel);cancel.focus()
+   });
+   controls.append(clear);area.append(controls)
+  }
   for(const item of rows){const line=el('article');line.append(el('strong',item.label),el('div','กู้คืนได้ถึง '+new Date(item.expires).toLocaleString('th-TH')),btn('กู้คืน',async()=>{try{await mutate('restore',{key:item.key},'trash')}catch(err){$('msg').textContent=err.message}}));area.append(line,el('hr'))}return
- }
- if(mode==='requests'){
-  if(!rows.length)area.append(el('p','ยังไม่มีคำขอใบเสนอราคา'));
-  for(const row of rows){
-   const entry=el('details'),summary=el('summary',row.org+' · '+row.id.slice(0,8)+' · '+(row.done?'ดำเนินการแล้ว':'รอดำเนินการ'));
-   entry.className='request-detail';entry.append(summary,el('div',row.items),el('div','จำนวนรวม '+row.quantity+' ตัว'),el('div','ติดต่อกลับ '+row.contact),el('div',new Date(row.time).toLocaleString('th-TH')));
-   const label=el('label','ดำเนินการแล้ว'),check=el('input');check.type='checkbox';check.checked=row.done;label.prepend(check);
-   check.onchange=async()=>{check.disabled=true;try{await mutate('request-status',{id:row.id,done:check.checked},'requests')}catch(err){check.checked=!check.checked;check.disabled=false;$('msg').textContent=err.message}};
-   entry.append(btn('ดาวน์โหลด PDF',async()=>{try{await downloadInquiry(row)}catch(err){$('msg').textContent='สร้าง PDF ไม่สำเร็จ กรุณาลองอีกครั้ง'}}),label);area.append(entry,el('hr'))
-  }return
  }
  if(mode==='history'){
   const download=btn('Export Excel',async()=>{
@@ -304,11 +598,11 @@ async function loadManagement(mode,area){
 }
 async function initialize(){
  if($('quote'))$('quote').onclick=()=>quote();
- if(!adminLayout){await refresh();return}
+ if(!adminLayout){const initial=$('initialCatalog');if(initial){data=JSON.parse(initial.textContent);render();renderHero();renderSections()}else await refresh();return}
  const [,session]=await Promise.all([refresh(),fetch('/api/session',{cache:'no-store'}).then(r=>r.json())]);
  isAdmin=session.admin===true;if(!isAdmin){location.replace('/login');return}
  if(session.local){const logout=btn('ออกจากบัญชีร้าน',async()=>{await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.assign('/')});(document.getElementById('accountActions')||$('manage').parentNode).append(logout)}
- if(workspace){setupNavigation();admin(location.hash.slice(1)||'requests')}
+ if(workspace){window.addEventListener('hashchange',()=>admin(location.hash.slice(1)||'menus'));admin(location.hash.slice(1)||'menus')}
  else{$('manage').hidden=false;$('manage').onclick=()=>admin();admin()}
 }
 initialize().catch(err=>($('loadStatus')||$('msg')).textContent=err.message);
