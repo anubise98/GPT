@@ -10,11 +10,31 @@ async function bucketKeys(bucket,prefix){
 async function readRows(bucket,keys){
  const rows=[];for(let i=0;i<keys.length;i+=30){const batch=await Promise.all(keys.slice(i,i+30).map(async key=>(await bucket.get(key))?.json()));rows.push(...batch.filter(Boolean))}return rows
 }
+// Cache immutable record objects per store. Clone them because replay mutates nested snapshots.
+const recentRecords=new WeakMap();
+async function readCatalogRows(bucket,keys){
+ const previous=recentRecords.get(bucket)||new Map();
+ const missing=keys.filter(key=>!previous.has(key));
+ const fetched=new Map();
+ for(let at=0;at<missing.length;at+=30){
+  await Promise.all(missing.slice(at,at+30).map(async key=>{
+   const obj=await bucket.get(key);if(obj)fetched.set(key,await obj.json())
+  }))
+ }
+ const rows=[],next=new Map();let chars=0;
+ for(const key of keys){
+  const row=previous.get(key)||fetched.get(key);if(!row)continue;
+  rows.push(row);
+  const size=JSON.stringify(row).length;
+  if(chars+size<=2000000){chars+=size;next.set(key,row)}
+ }
+ recentRecords.set(bucket,next);return structuredClone(rows)
+}
 async function readEvents(bucket,prefix='records/'){
  const keys=await bucketKeys(bucket,prefix);
  if(prefix!=='records/')return readRows(bucket,keys);
  const start=keys.findLastIndex(k=>k.endsWith('~state'));
- const rows=await readRows(bucket,keys.slice(Math.max(start,0)));
+ const rows=await readCatalogRows(bucket,keys.slice(Math.max(start,0)));
  // A cleanup may replace the prefix between list and get. Read the new snapshot once.
  if(start>=0&&rows[0]?.kind!=='state'||start<0&&rows.length<keys.length){
   const fresh=await bucketKeys(bucket,prefix);return expandState(await readRows(bucket,fresh.slice(Math.max(0,fresh.findLastIndex(k=>k.endsWith('~state'))))))
@@ -26,9 +46,19 @@ function expandState(rows){
 }
 const retentionMs=30*86400000;
 function records(rows,trash=new Map()){
+ let slideSizes={home:100,galleries:100};
+ let footer={name:'Shirt-Uniform',description:'สตูดิโอยูนิฟอร์ม · ร้านตัวอย่าง'};
+ let hero={eyebrow:'Shirt-Uniform / UNIFORM STUDIO',title:'เสื้อเชิ้ตทำงานสำหรับทีมคุณ',description:'เลือกเชิ้ตให้เข้ากับงาน ตั้งแต่วันประชุมในออฟฟิศ จนถึงวันที่ต้องต้อนรับลูกค้า',button:'เลือกดูเสื้อเชิ้ต'};
  let collection={eyebrow:'SHIRT COLLECTION',title:'คอลเลกชันเสื้อเชิ้ต',allLabel:'ทั้งหมด'};
  const contact={id:'order-contact',name:'ติดต่อสอบถามการสั่งทำ',layout:'text',text:'สอบถามรายละเอียดการสั่งตัดเสื้อหรือขอใบเสนอราคาได้ที่นี่',images:[]};
- const sections=new Map([[contact.id,contact]]);
+ const defaults=[{id:'portfolio',name:'ผลงานของเรา',layout:'gallery',anchor:'gallery-portfolio'},{id:'fabrics',name:'ผ้าตัดเสื้อ',layout:'text',text:'ยังไม่มีข้อมูลผ้า',anchor:'fabrics'},{...contact,anchor:'contact'}];
+ const sections=new Map();
+ function seed(){for(const [order,s] of defaults.entries())sections.set(s.id,{text:'',images:[],order,...s})}
+ function addSection(s,legacy){
+  if(legacy&&!s.parentId){const previous=defaults.find(d=>d.name===s.name);if(previous){sections.delete(previous.id);s.order=defaults.indexOf(previous);s.anchor=previous.id==='portfolio'?'gallery-'+s.id:previous.anchor}}
+  sections.set(s.id,s)
+ }
+ seed();
  const categories=new Set(initialCategories);
  const products=new Map(initialProducts.map(p=>[p.id,{...p,images:[...p.images]}]));
  const slides=new Map([
@@ -38,28 +68,46 @@ function records(rows,trash=new Map()){
  ]);
  for(const {audit,...row} of rows){
   if(row.kind==='state'){
+   footer={...footer,...row.catalog.footer};
+   hero={...hero,...row.catalog.hero};slideSizes={...slideSizes,...row.catalog.slideSizes};
    collection={...collection,...row.catalog.collection};
-   products.clear();categories.clear();slides.clear();sections.clear();sections.set(contact.id,contact);trash.clear();
+   products.clear();categories.clear();slides.clear();sections.clear();if(!row.catalog.menuVersion)seed();trash.clear();
    for(const c of row.catalog.categories)categories.add(c);
    for(const p of row.catalog.products)products.set(p.id,{...p,images:[...p.images]});
    for(const s of row.catalog.slides)slides.set(s.id,{...s});
-   for(const s of row.catalog.sections)sections.set(s.id,{...s,images:[...s.images]});
+   for(const s of row.catalog.sections)addSection({...s,images:[...s.images]},!row.catalog.menuVersion);
    for(const t of row.trash)trash.set(t.key,t)
   }
+  if(row.kind==='empty-trash')for(const key of row.keys){const item=trash.get(key);if(item)trash.set(key,{...item,expires:0})}
+  if(row.kind==='slide-sizes')slideSizes=row.sizes;
+  if(row.kind==='footer')footer=row.footer;
+  if(row.kind==='hero')hero={...hero,...row.hero};
   if(row.kind==='collection')collection={...collection,...row.collection};
   if(row.kind==='user'&&row.role==='remove'&&row.key)trash.set(row.key,{key:row.key,target:'user',id:row.email,label:row.email,expires:Date.parse(audit.time)+retentionMs,snapshot:{role:row.previous}});
-  if(row.kind==='section')sections.set(row.id,{id:row.id,name:row.name,images:[],layout:row.layout||'gallery',text:row.text||''});
-  if(row.kind==='section-content'&&sections.has(row.id))Object.assign(sections.get(row.id),{layout:row.layout,text:row.text});
+  if(row.kind==='section')addSection({id:row.id,name:row.name,parentId:row.parentId||'',images:[],layout:row.layout||'gallery',text:row.text||''},!row.menuVersion);
+  if(row.kind==='section-content'&&sections.has(row.id))Object.assign(sections.get(row.id),{layout:row.layout,text:row.text,...(row.name?{name:row.name}:{})});
   if(row.kind==='restore'){
    const item=trash.get(row.key);if(!item||Date.parse(audit?.time)>=item.expires)continue;
    const {target,id,snapshot}=item;
+   if(target==='section-photos'){
+    const section=sections.get(id);if(!section)continue;
+    const live=new Set(section.images.map(i=>i.src));
+    section.images=[...snapshot.images.filter(i=>!live.has(i.src)),...section.images]
+   }
+   if(target==='section-photo'){
+    const section=sections.get(id);if(!section)continue;
+    if(!section.images.some(i=>i.src===snapshot.image.src))section.images.splice(snapshot.index,0,snapshot.image)
+   }
+   if(target==='collection')collection={...snapshot};
+   if(target==='section')for(const s of snapshot.entries)sections.set(s.id,s);
    if(target==='product'&&!products.has(id))products.set(id,{...snapshot,category:categories.has(snapshot.category)?snapshot.category:'',images:[...snapshot.images]});
    if(target==='slide'&&!slides.has(id))slides.set(id,{...snapshot});
    if(target==='photo'&&products.has(id)&&!products.get(id).images.includes(snapshot.src))products.get(id).images.splice(snapshot.index,0,snapshot.src);
    if(target==='category'){categories.add(id);for(const pid of snapshot.products){const p=products.get(pid);if(p&&!p.category)p.category=id}}
    trash.delete(row.key)
   }
-  if(row.kind==='section-photo')sections.get(row.id)?.images.push({src:row.image,caption:row.caption});
+  if(row.kind==='photo-detail'){const image=sections.get(row.id)?.images.find(i=>i.src===row.image);if(image)image.detail=row.detail}
+  if(row.kind==='section-photo'){const images=sections.get(row.id)?.images;if(images&&!images.some(i=>i.src===row.image))images.push({src:row.image,caption:row.caption,detail:row.detail||''})}
   if(row.kind==='category')categories.add(row.name);
   if(row.kind==='product')products.set(row.id,{...row,category:categories.has(row.category)?row.category:'',images:[...row.images]});
   if(row.kind==='photo')products.get(row.id)?.images.push(row.image);
@@ -72,28 +120,47 @@ function records(rows,trash=new Map()){
    }
    if(row.target==='product'&&product){product.name=row.name;product.price=row.price;product.category=categories.has(row.category)?row.category:''}
    if(row.target==='photo'&&product){const index=product.images.indexOf(row.previous);if(index!==-1)product.images[index]=row.image}
-   if(row.target==='slide'&&slides.has(row.id)){const slide=slides.get(row.id);slide.name=row.name;if(row.image)slide.image=row.image}
+   if(row.target==='slide'&&slides.has(row.id)){const slide=slides.get(row.id);slide.name=row.name;if(row.detail!==undefined)slide.detail=row.detail;if(row.image)slide.image=row.image}
   }
   if(row.kind==='remove'){
    const {target,id,image}=row,p=products.get(id);
-   const snapshot=target==='product'&&p?{...p,images:[...p.images]}:target==='slide'?slides.get(id):target==='photo'&&p?{src:image,index:p.images.indexOf(image)}:target==='category'?{products:[...products.values()].filter(p=>p.category===id).map(p=>p.id)}:null;
+   if(target==='section-photo'){
+    const section=sections.get(id),index=section?.images.findIndex(i=>i.src===image)??-1;
+    if(index>=0){
+     const [photo]=section.images.splice(index,1);
+     trash.set(row.key,{key:row.key,target,id,label:audit.target,expires:Date.parse(audit.time)+retentionMs,snapshot:{image:photo,index}})
+    }
+    continue
+   }
+   if(target==='section-photos'){
+    const section=sections.get(id);if(!section)continue;
+    const selected=new Set(row.images),images=section.images.filter(i=>selected.has(i.src));
+    if(images.length){
+     section.images=section.images.filter(i=>!selected.has(i.src));
+     trash.set(row.key,{key:row.key,target,id,label:audit.target,expires:Date.parse(audit.time)+retentionMs,snapshot:{images}})
+    }
+    continue
+   }
+   const removed=target==='section'?[...sections.values()].filter(s=>s.id===id||s.parentId===id):[];
+   for(const s of removed)sections.delete(s.id);
+   const snapshot=target==='collection'&&!collection.removed?{...collection}:removed.length?{entries:removed}:target==='product'&&p?{...p,images:[...p.images]}:target==='slide'?slides.get(id):target==='photo'&&p?{src:image,index:p.images.indexOf(image)}:target==='category'?{products:[...products.values()].filter(p=>p.category===id).map(p=>p.id)}:null;
    if(row.key&&snapshot)trash.set(row.key,{key:row.key,target,id,label:audit?.target||id,expires:Date.parse(audit.time)+retentionMs,snapshot});
 
+   if(target==='collection')collection={...collection,removed:true};
    if(row.target==='product')products.delete(row.id);
    if(row.target==='slide')slides.delete(row.id);
    if(row.target==='photo'){const p=products.get(row.id);if(p)p.images=p.images.filter(src=>src!==row.image)}
    if(row.target==='category'){categories.delete(row.id);for(const p of products.values())if(p.category===row.id)p.category=''}
   }
  }
- if([...sections.values()].some(section=>section.id!==contact.id&&section.name===contact.name))sections.delete(contact.id);
- return {collection,sections:[...sections.values()],categories:[...categories],products:[...products.values()],slides:[...slides.values()]}
+ return {menuVersion:1,slideSizes,footer,hero,collection,sections:[...sections.values()].sort((a,b)=>(a.order??3)-(b.order??3)),categories:[...categories],products:[...products.values()],slides:[...slides.values()]}
 }
 function mediaIn(catalog,trash){
  const urls=new Set();
  for(const p of catalog.products)for(const s of p.images)urls.add(s);
  for(const s of catalog.slides)urls.add(s.image);
  for(const s of catalog.sections)for(const i of s.images)urls.add(i.src);
- for(const t of trash.values()){const s=t.snapshot;if(t.target==='photo')urls.add(s.src);if(t.target==='slide')urls.add(s.image);if(t.target==='product')for(const u of s.images)urls.add(u)}
+ for(const t of trash.values()){const s=t.snapshot;if(t.target==='section-photos')for(const image of s.images)urls.add(image.src);if(t.target==='section-photo')urls.add(s.image.src);if(t.target==='section')for(const entry of s.entries)for(const image of entry.images)urls.add(image.src);if(t.target==='photo')urls.add(s.src);if(t.target==='slide')urls.add(s.image);if(t.target==='product')for(const u of s.images)urls.add(u)}
  return urls
 }
 export async function purgeExpired(bucket,now=Date.now()){
@@ -120,11 +187,27 @@ export async function purgeExpired(bucket,now=Date.now()){
  await bucket.put(key,JSON.stringify({kind:'state',catalog,trash:[...trash.values()],ledger}));
  // The checkpoint is durable before the superseded records and unreferenced uploads are removed.
  for(const k of keys)await bucket.delete(k);
- for(const url of before)if(url?.startsWith('/media/')&&!keep.has(url))await bucket.delete(url.slice(1));
+ for(const url of before)if(url?.startsWith('/media/')&&!keep.has(url)){await bucket.delete(url.slice(1));await bucket.delete(previewKey(url))}
  return {purged:expired.length}
 }
-function decodeImage(value){if(typeof value!=='string'||value.length>2800000)return;const match=/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(value);if(!match)return;let raw;try{raw=atob(match[2])}catch{return}if(raw.length>2097152)return;
- const sig=match[1]==='jpeg'?raw.startsWith('\xff\xd8\xff'):match[1]==='png'?raw.startsWith('\x89PNG\r\n\x1a\n'):raw.startsWith('RIFF')&&raw.slice(8,12)==='WEBP';if(sig)return {type:match[1],bytes:Uint8Array.from(raw,c=>c.charCodeAt(0))}}
+const mediaPath=/^\/media\/[\w-]+\.(?:jpeg|png|webp)$/;
+const previewKey=path=>'previews/'+path.split('/').pop()+'.webp';
+const maxPreviewBytes=1024*1024;
+const maxImageBytes=20*1024*1024;
+async function decodeImage(value){
+ let type,bytes,signature;
+ if(value instanceof Blob){
+  type=value.type.replace('image/','');bytes=value;
+  signature=String.fromCharCode(...new Uint8Array(await value.slice(0,12).arrayBuffer()))
+ }else{
+  if(typeof value!=='string'||value.length>2800000)return;
+  const match=/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(value);if(!match)return;
+  let raw;try{raw=atob(match[2])}catch{return}
+  type=match[1];signature=raw.slice(0,12);bytes=Uint8Array.from(raw,c=>c.charCodeAt(0))
+ }
+ const valid=type==='jpeg'&&signature.startsWith('\xff\xd8\xff')||type==='png'&&signature.startsWith('\x89PNG\r\n\x1a\n')||type==='webp'&&signature.startsWith('RIFF')&&signature.slice(8,12)==='WEBP';
+ if(valid)return {type,bytes}
+}
 const privateJson=value=>Response.json(value,{headers:{'Cache-Control':'private, no-store'}});
 function auditPrice(price){return price==null?'ไม่ระบุราคา':price+' บาท'}
 function normalizeEmail(value){return typeof value==='string'?value.trim().toLowerCase():''}
@@ -139,7 +222,67 @@ function memberships(events,owner){
  }
  return users
 }
+// Records and checkpoints are append-only. Recheck their keys before using a public catalog snapshot.
+const publicSnapshots=new WeakMap();
+async function publicSnapshot(bucket){
+ const keys=await bucketKeys(bucket,'records/');
+ const active=keys.slice(Math.max(0,keys.findLastIndex(key=>key.endsWith('~state'))));
+ const revision=active.join('\n'),previous=publicSnapshots.get(bucket);
+ if(previous?.revision===revision)return previous.pending;
+ const pending=(async()=>{
+  let catalog;
+  if(active.length){
+   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(revision));
+   const tag=Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
+   const indexKey='indexes/public-catalog-v1';
+   const cached=await (await bucket.get(indexKey))?.json();
+   if(cached?.tag===tag)catalog=cached.catalog;
+   else{
+    const rows=await readCatalogRows(bucket,active);
+    if(rows.length!==active.length)return publicSnapshotAfterCompaction(bucket);
+    catalog=records(expandState(rows));
+    if(bucket.put)await bucket.put(indexKey,JSON.stringify({tag,catalog})).catch(()=>{})
+   }
+  }else catalog=records([]);
+  return {catalog,media:mediaIn(catalog,new Map())}
+ })();
+ publicSnapshots.set(bucket,{revision,pending});
+ try{return await pending}catch(error){if(publicSnapshots.get(bucket)?.pending===pending)publicSnapshots.delete(bucket);throw error}
+}
+async function publicSnapshotAfterCompaction(bucket){
+ const catalog=records(await readEvents(bucket));return {catalog,media:mediaIn(catalog,new Map())}
+}
+async function storefront(bucket,assets){
+ const [template,{catalog}]=await Promise.all([assets('/index.html').then(page=>page.text()),publicSnapshot(bucket)]);
+ const {hero,footer,sections,slideSizes,slides}=catalog;
+ const roots=sections.filter(item=>!item.parentId);
+ const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const anchor=item=>'#'+escape(item.anchor||'gallery-'+item.id);
+ const brand=hero.eyebrow||footer.name||'';
+ const parts={
+  brand:escape(brand),title:escape(brand||hero.title||'หน้าร้าน'),footerName:escape(footer.name),footerDescription:escape(footer.description),
+  links:roots.map(item=>'<a href="'+anchor(item)+'">'+escape(item.name)+'</a>').join(''),
+  hero:[['small','eyebrow'],['h1','title'],['p','description'],['a','button']].map(([tag,key])=>{
+   const link=tag==='a'?' class="btn" href="'+(roots.length?anchor(roots[0]):'#sections')+'"':'';
+   const hidden=!hero[key]||(tag==='a'&&!roots.length)?' hidden':'';
+   return '<'+tag+link+hidden+'><span style="font-size:'+Number(hero.sizes?.[key]??100)+'%">'+escape(hero[key])+'</span></'+tag+'>'
+  }).join(''),
+  catalog:JSON.stringify({hero,footer,sections,slideSizes,slides:slides.map(({id,image,name,detail})=>({id,image,name,detail}))}).replace(/</g,'\\u003c')
+ };
+ return new Response(template.replace(/\{\{(\w+)\}\}/g,(_,key)=>parts[key]),{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store'}})
+}
 export async function handle(req,bucket,assets,context={}){
+ const response=await routeRequest(req,bucket,assets,context);
+ const headers=new Headers(response.headers);
+ headers.set('X-Content-Type-Options','nosniff');
+ headers.set('Referrer-Policy','strict-origin-when-cross-origin');
+ if(headers.get('Content-Type')?.includes('text/html')){
+  headers.set('Content-Security-Policy',"script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'");
+  headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()')
+ }
+ return new Response(response.body,{status:response.status,headers})
+}
+async function routeRequest(req,bucket,assets,context={}){
  const url=new URL(req.url),path=url.pathname;
  const maintenance=path==='/api/maintenance';
  if(maintenance){
@@ -149,15 +292,18 @@ export async function handle(req,bucket,assets,context={}){
    return privateJson(await purgeExpired(bucket))
   }
  }
+ if(req.method==='GET'&&(path==='/'||path==='/index.html'))return storefront(bucket,async path=>assets(path));
  if(path==='/login'&&req.method==='GET')return assets('/login.html');
- if(req.method==='GET'&&path==='/api/catalog')return privateJson(records(await readEvents(bucket)));
+ if(req.method==='GET'&&path==='/api/catalog')return privateJson((await publicSnapshot(bucket)).catalog);
  const adminRoute=['/admin','/manage','/admin/classic'].includes(path.replace(/\/$/,''));
  if(['/workspace.html','/classic.html'].includes(path))return reply('',404);
- const protectedRead=adminRoute||['/api/users','/api/requests','/api/trash','/api/local-users','/api/history'].includes(path);
+ const protectedRead=adminRoute||['/api/preview-queue','/api/users','/api/requests','/api/trash','/api/local-users','/api/history'].includes(path);
  const check=protectedRead||path==='/api/session'||(req.method==='POST'&&!['/api/inquiry','/api/login','/api/logout'].includes(path));
  const local=check?await localIdentity(req,bucket):null;
  const email=local?'local:'+local.username:normalizeEmail(context.email),owner=normalizeEmail(context.owner);
- const events=check&&(local||context.userId)&&email?await readEvents(bucket):[];
+ // The owner's identity and local roles are already verified for these read-only routes.
+ const directRoleRead=req.method==='GET'&&(local||context.userId&&email&&email===owner)&&(adminRoute||['/api/session','/api/local-users'].includes(path));
+ const events=check&&!directRoleRead&&(local||context.userId)&&email?await readEvents(bucket):[];
  const users=memberships(events,owner),role=local?local.role:context.userId&&email?users.get(email):null;
  const allowed=role==='owner'||role==='admin';
  if(path==='/api/session'&&req.method==='GET')return privateJson({admin:allowed,local:!!local});
@@ -181,12 +327,41 @@ export async function handle(req,bucket,assets,context={}){
   const response=await assets(path.replace(/\/$/,'')==='/admin/classic'?'/classic.html':'/workspace.html');const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');
   return new Response(response.body,{status:response.status,headers})
  }
- if(req.method==='GET'){if(/^\/media\/[\w-]+\.(jpeg|png|webp)$/.test(path)){const active=records(await readEvents(bucket));if(!mediaIn(active,new Map()).has(path))return reply('',404);const obj=await bucket.get(path.slice(1));return obj?new Response(obj.body,{headers:{'Content-Type':'image/'+path.split('.').pop(),'X-Content-Type-Options':'nosniff'}}):reply('',404)}return assets(path)}
- if(req.method!=='POST'||!['/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
+ if(req.method==='GET'&&path==='/api/preview-queue'){
+  const saved=new Set(await bucketKeys(bucket,'previews/'));
+  return privateJson([...mediaIn(records(events),new Map())].filter(src=>mediaPath.test(src)&&!saved.has(previewKey(src))))
+ }
+ if(req.method==='GET'){if(/^\/media\/[\w-]+\.(jpeg|png|webp)$/.test(path)){const {media}=await publicSnapshot(bucket);if(!media.has(path))return reply('',404);const preview=url.searchParams.get('size')==='preview'&&await bucket.get(previewKey(path));const obj=preview||await bucket.get(path.slice(1));if(obj?.httpEtag&&req.headers.get('If-None-Match')===obj.httpEtag)return new Response(null,{status:304,headers:{ETag:obj.httpEtag,'Cache-Control':'private, max-age=120'}});return obj?new Response(obj.body,{headers:{...(obj.httpEtag?{ETag:obj.httpEtag}:{}),'Content-Type':preview?'image/webp':'image/'+path.split('.').pop(),'Cache-Control':'private, max-age=120','X-Content-Type-Options':'nosniff'}}):reply('',404)}return assets(path)}
+ if(req.method!=='POST'||!['/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
- if(!req.headers.get('content-type')?.startsWith('application/json'))return reply('',415);
- const stream=req.body?.getReader();if(!stream)return reply('',400);let size=0,chunks=[];while(true){const {value,done}=await stream.read();if(done)break;size+=value.length;if(size>(path==='/api/inquiry'?12000:2850000)){await stream.cancel();return reply('รูปใหญ่เกินกำหนด',413)}chunks.push(value)}
- let data;try{data=JSON.parse(await new Blob(chunks).text())}catch{return reply('ข้อมูลไม่ถูกต้อง',400)}if(!data||typeof data!=='object')return reply('',400);
+ const contentType=req.headers.get('Content-Type')||'';
+ const multipart=contentType.startsWith('multipart/form-data')&&['/api/photo-preview','/api/product','/api/photo','/api/section-photo','/api/slide','/api/edit'].includes(path);
+ if(!multipart&&!contentType.startsWith('application/json'))return reply('',415);
+ const limit=multipart?maxImageBytes+maxPreviewBytes+65536:path==='/api/inquiry'?12000:['/api/login','/api/logout'].includes(path)?4096:2850000;
+ const tooLarge=()=>reply('รูปภาพต้องมีขนาดไม่เกิน 20 MB ต่อรูป',413);
+ if(Number(req.headers.get('Content-Length'))>limit)return tooLarge();
+ const stream=req.body?.getReader();if(!stream)return reply('',400);
+ let size=0;const chunks=[];
+ while(true){const {value,done}=await stream.read();if(done)break;size+=value.length;if(size>limit){await stream.cancel();return tooLarge()}chunks.push(value)}
+ let data,preview;
+ try{
+  const blob=new Blob(chunks,{type:contentType});chunks.length=0;
+  if(multipart){
+   const form=await new Response(blob,{headers:{'Content-Type':contentType}}).formData();
+   const image=form.get('image');if(!(image instanceof Blob))return reply('กรุณาเลือกรูป',400);
+   if(image.size>maxImageBytes)return tooLarge();
+   data=JSON.parse(form.get('metadata'));data.image=image;
+   const small=form.get('preview');if(small instanceof Blob){if(small.size>maxPreviewBytes)return tooLarge();preview=await decodeImage(small);if(preview?.type!=='webp')return reply('รูปตัวอย่างไม่ถูกต้อง',400)}
+  }else data=JSON.parse(await blob.text())
+ }catch{return reply('ข้อมูลไม่ถูกต้อง',400)}
+ if(!data||typeof data!=='object')return reply('',400);
+ async function saveImage(key,img){await bucket.put(key,img.bytes);if(preview)await bucket.put(previewKey(key),preview.bytes)}
+ if(path==='/api/photo-preview'){
+  if(!multipart||!mediaPath.test(data.src)||data.image.size>maxPreviewBytes)return reply('',400);
+  if(!mediaIn(records(events),new Map()).has(data.src))return reply('',404);
+  const small=await decodeImage(data.image);if(small?.type!=='webp')return reply('',400);
+  await bucket.put(previewKey(data.src),small.bytes);return reply('',200)
+ }
  if(path==='/api/login')return localLogin(req,bucket,data,context.ip);
  if(path==='/api/logout')return localLogout(req,bucket);
  if(path==='/api/inquiry'){
@@ -203,13 +378,46 @@ export async function handle(req,bucket,assets,context={}){
  if((kind==='product'||(kind==='edit'&&data.target==='product'))&&price!==null&&(!Number.isSafeInteger(price)||price<1))return reply('กรุณาระบุราคาเป็นจำนวนเต็มบวก หรือเว้นว่าง',400);
  let row={kind,name};
  let description=name;
- if(kind==='collection'){
+ if(data.detail!==undefined&&(typeof data.detail!=='string'||data.detail.length>1200))return reply('คำอธิบายยาวเกินกำหนด',400);
+ const detail=data.detail?.trim()||'';
+ const validScale=value=>Number.isInteger(value)&&value>=50&&value<=200;
+ if(kind==='photo-detail'){
+  const section=catalog.sections.find(s=>s.id===data.id),image=section?.images.find(i=>i.src===data.image);
+  if(!image)return reply('ไม่พบรูปในหมวดนี้',404);
+  if(typeof data.detail!=='string')return reply('ตรวจสอบคำอธิบาย',400);
+  row={kind,id:section.id,image:image.src,detail};description=section.name+' · '+(image.caption||'รูปภาพ')
+ }else if(kind==='slide-sizes'){
+  if(!validScale(data.home)||!validScale(data.galleries))return reply('เลือกขนาดระหว่าง 50 ถึง 200%',400);
+  row={kind,sizes:{home:data.home,galleries:data.galleries}};description='ขนาดรูปสไลด์'
+ }else if(kind==='footer'){
+  if(typeof data.name!=='string'||data.name.length>120||typeof data.description!=='string'||data.description.length>1200)return reply('ตรวจสอบข้อความส่วนท้ายเว็บไซต์',400);
+  row={kind,footer:{name:data.name.trim(),description:data.description.trim()}};description='ส่วนท้ายเว็บไซต์'
+ }else if(kind==='hero'){
+  const limits={eyebrow:100,title:160,description:1200,button:80};
+  if(Object.entries(limits).some(([key,max])=>typeof data[key]!=='string'||data[key].length>max))return reply('ตรวจสอบความยาวข้อความ',400);
+  row={kind,hero:Object.fromEntries(Object.keys(limits).map(key=>[key,data[key].trim()]))};description='ข้อความหน้าแรก'
+  if(data.sizes!==undefined){
+   if(!data.sizes||Object.keys(limits).some(k=>!validScale(data.sizes[k])))return reply('เลือกขนาดระหว่าง 50 ถึง 200%',400);
+   row.hero.sizes=Object.fromEntries(Object.keys(limits).map(k=>[k,data.sizes[k]]))
+  }
+ }else if(kind==='collection'){
   const fields=['eyebrow','title','allLabel'];
   if(fields.some(key=>typeof data[key]!=='string'||data[key].length>120)||!data.allLabel.trim())return reply('ตรวจสอบหัวข้อและชื่อปุ่มทั้งหมด (ไม่เกิน 120 ตัวอักษร)',400);
   row={kind,collection:Object.fromEntries(fields.map(key=>[key,data[key].trim()]))};description='หัวข้อคอลเลกชัน'
+ }else if(kind==='empty-trash'){
+  if(data.confirm!==true||!Array.isArray(data.keys)||!data.keys.every(k=>typeof k==='string'))return reply('กรุณายืนยันรายการที่จะลบ',400);
+  const keys=[...new Set(data.keys)].filter(k=>trash.get(k)?.expires>Date.now());
+  if(!keys.length)return reply('ถังขยะว่าง',200);
+  row={kind,keys};description='ลบถาวร '+keys.length+' รายการ'
  }else if(kind==='restore'){
   const item=trash.get(data.key);
   if(!item||Date.now()>=item.expires)return reply('รายการหมดอายุหรือถูกกู้คืนแล้ว',410);
+  if(['section-photo','section-photos'].includes(item.target)&&!catalog.sections.some(s=>s.id===item.id))return reply('กรุณากู้คืนหมวดก่อนกู้คืนรูป',409);
+  if(item.target==='section'){
+   const root=item.snapshot.entries.find(s=>s.id===item.id);
+   if(root.parentId&&!catalog.sections.some(s=>s.id===root.parentId))return reply('กรุณากู้คืนเมนูหลักก่อน',409);
+   if(catalog.sections.some(s=>s.name===root.name&&(s.parentId||'')===(root.parentId||'')))return reply('มีเมนูชื่อนี้แล้ว',409)
+  }
   if(item.target==='category'&&catalog.categories.includes(item.id))return reply('มีหมวดหมู่ชื่อนี้แล้ว กรุณาเปลี่ยนชื่อก่อนกู้คืน',409);
   if(item.target==='photo'&&!catalog.products.some(p=>p.id===item.id))return reply('กรุณากู้คืนสินค้าก่อนกู้คืนรูป',409);
   if(item.target==='user'&&users.has(item.id))return reply('บัญชีนี้มีสิทธิ์อยู่แล้ว',409);
@@ -224,20 +432,27 @@ export async function handle(req,bucket,assets,context={}){
  }else if(kind==='section-content'){
   const section=catalog.sections.find(s=>s.id===data.id);if(!section)return reply('ไม่พบเมนู',404);
   if(!['text','gallery','both','motion'].includes(data.layout)||typeof data.text!=='string'||data.text.length>8000)return reply('ตรวจสอบข้อความและรูปแบบ',400);
-  row={kind,id:section.id,layout:data.layout,text:data.text};description=section.name
+  if(data.name!==undefined&&(!name||name.length>80))return reply('ตรวจสอบชื่อเมนู',400);
+  if(name&&catalog.sections.some(s=>s.id!==section.id&&s.name===name&&(s.parentId||'')===(section.parentId||'')))return reply('มีเมนูนี้แล้ว',409);
+  row={kind,id:section.id,name:name||section.name,layout:data.layout,text:data.text};description=section.name
  }else if(kind==='section'){
   if(!name||name.length>80)return reply('กรุณาระบุชื่อเมนูไม่เกิน 80 ตัวอักษร',400);
-  if(name==='คอลเลกชัน'||catalog.sections.some(s=>s.name===name))return reply('มีเมนูนี้แล้ว',409);
+  const parentId=data.parentId||'';
+  if(parentId&&!catalog.sections.some(s=>s.id===parentId&&!s.parentId))return reply('ไม่พบเมนูหลัก',404);
+  if(catalog.sections.some(s=>s.name===name&&(s.parentId||'')===parentId))return reply('มีเมนูนี้แล้ว',409);
   if(data.layout&&!['text','gallery','both','motion'].includes(data.layout)||data.text!=null&&(typeof data.text!=='string'||data.text.length>8000))return reply('ตรวจสอบข้อความและรูปแบบ',400);
-  row={kind,id:crypto.randomUUID(),name,layout:data.layout||'gallery',text:data.text||''}
+  row={kind,id:crypto.randomUUID(),menuVersion:1,parentId,name,layout:data.layout||'gallery',text:data.text||''}
  }else if(kind==='section-photo'){
   const section=catalog.sections.find(s=>s.id===data.id);
   if(!section)return reply('ไม่พบเมนู',404);
   const caption=typeof data.caption==='string'?data.caption.trim():'';
   if(caption.length>160)return reply('คำบรรยายยาวเกินไป',400);
-  const img=decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูป JPG, PNG หรือ WebP ที่ถูกต้อง',400);
-  const key='media/'+crypto.randomUUID()+'.'+img.type;await bucket.put(key,img.bytes);
-  row={kind,id:section.id,caption,image:'/'+key};description=section.name+' · '+(caption||'เพิ่มรูป')
+  const img=await decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูป JPG, PNG หรือ WebP ที่ถูกต้อง',400);
+  if(data.uploadId!==undefined&&!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(data.uploadId))return reply('รหัสการอัปโหลดไม่ถูกต้อง',400);
+  const key='media/'+(data.uploadId||crypto.randomUUID())+'.'+img.type;
+  if(section.images.some(i=>i.src==='/'+key))return reply('บันทึกแล้ว',200);
+  await saveImage(key,img);
+  row={kind,id:section.id,caption,detail,image:'/'+key};description=section.name+' · '+(caption||'เพิ่มรูป')
  }else if(kind==='edit'){
   const {target,id}=data;
   const product=catalog.products.find(p=>p.id===id),slide=catalog.slides.find(s=>s.id===id);
@@ -253,11 +468,11 @@ export async function handle(req,bucket,assets,context={}){
    if(id!==name&&catalog.categories.includes(name))return reply('มีหมวดหมู่นี้แล้ว',409);
    row.name=name;description=id+' → '+name
   }else{
-   if(target==='slide'){row.name=name;description=slide.name+' → '+name}
+   if(target==='slide'){if(data.detail!==undefined)row.detail=detail;row.name=name;description=slide.name+' → '+name}
    else{row.previous=data.previous;description=product.name}
    if(target==='photo'||data.image){
-    const img=decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูป JPG, PNG หรือ WebP ที่ถูกต้อง',400);
-    const key='media/'+crypto.randomUUID()+'.'+img.type;await bucket.put(key,img.bytes);row.image='/'+key;description+=' · เปลี่ยนรูป'
+    const img=await decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูป JPG, PNG หรือ WebP ที่ถูกต้อง',400);
+    const key='media/'+crypto.randomUUID()+'.'+img.type;await saveImage(key,img);row.image='/'+key;description+=' · เปลี่ยนรูป'
    }
   }
  }else if(kind==='user'){
@@ -270,18 +485,26 @@ export async function handle(req,bucket,assets,context={}){
   description=target+' · '+(prior||'ไม่มีสิทธิ์')+' → '+data.role;row={kind,email:target,role:data.role,...(data.role==='remove'?{key:crypto.randomUUID(),previous:prior}:{})}
  }else if(kind==='remove'){
  const product=catalog.products.find(p=>p.id===data.id);
- const exists={product:!!product,slide:catalog.slides.some(s=>s.id===data.id),category:catalog.categories.includes(data.id),photo:product?.images.includes(data.image)};
+ const section=catalog.sections.find(s=>s.id===data.id);
+ const sectionPhoto=section?.images.find(i=>i.src===data.image);
+ const exists={'section-photos':!!section?.images.length,'section-photo':!!sectionPhoto,collection:data.id==='catalog'&&!catalog.collection.removed,section:!!section,product:!!product,slide:catalog.slides.some(s=>s.id===data.id),category:catalog.categories.includes(data.id),photo:product?.images.includes(data.image)};
  if(!Object.hasOwn(exists,data.target)||!exists[data.target])return reply('ไม่พบรายการที่เลือก',404);
- description=(data.target==='slide'?catalog.slides.find(s=>s.id===data.id)?.name:product?.name)||data.id;
+ description=(data.target==='collection'?catalog.collection.title||'คอลเลกชันเสื้อเชิ้ต':data.target==='section'?section?.name:data.target==='slide'?catalog.slides.find(s=>s.id===data.id)?.name:product?.name)||data.id;
+ if(data.target==='section-photos'){
+  const images=section.images.map(i=>i.src);
+  if(!Array.isArray(data.images)||images.length!==data.images.length||images.some((src,i)=>src!==data.images[i]))return reply('รายการรูปเปลี่ยนแล้ว กรุณาเปิดหมวดใหม่ก่อนยืนยัน',409);
+  description=section.name+' · '+images.length+' รูป'
+ }
+ if(data.target==='section-photo')description=section.name+' · '+(sectionPhoto.caption||'รูปที่ '+(section.images.indexOf(sectionPhoto)+1));
  if(data.target==='photo')description+=' · '+data.image;
- row={kind,key:crypto.randomUUID(),target:data.target,id:data.id,...(data.target==='photo'?{image:data.image}:{})}
+ row={kind,key:crypto.randomUUID(),target:data.target,id:data.id,...(data.target==='section-photos'?{images:data.images}:{}),...(['photo','section-photo'].includes(data.target)?{image:data.image}:{})}
  }else if(kind==='category'){if(catalog.categories.includes(name))return reply('มีหมวดหมู่นี้แล้ว',409)}
  else{if(kind==='product'&&!catalog.categories.includes(data.category))return reply('ตรวจสอบราคาและหมวดหมู่',400);
  if(kind==='photo'&&!catalog.products.some(p=>p.id===data.id))return reply('ไม่พบสินค้า',404);
- const img=decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูป JPG, PNG หรือ WebP ที่ถูกต้อง',400);
+ const img=await decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูป JPG, PNG หรือ WebP ที่ถูกต้อง',400);
  if(kind==='photo')description=catalog.products.find(p=>p.id===data.id).name;
- const key='media/'+crypto.randomUUID()+'.'+img.type;await bucket.put(key,img.bytes);
- row=kind==='product'?{kind,name,id:crypto.randomUUID(),category:data.category,price,images:['/'+key]}:kind==='slide'?{kind,id:crypto.randomUUID(),name,image:'/'+key}:{kind,id:data.id,image:'/'+key}}
+ const key='media/'+crypto.randomUUID()+'.'+img.type;await saveImage(key,img);
+ row=kind==='product'?{kind,name,id:crypto.randomUUID(),category:data.category,price,images:['/'+key]}:kind==='slide'?{kind,id:crypto.randomUUID(),name,detail,image:'/'+key}:{kind,id:data.id,image:'/'+key}}
  const time=new Date();
  row.audit={time:time.toISOString(),actor:email,actorId:local?.userId||context.userId,ip:context.ip||null,action:['edit','remove'].includes(kind)?kind+'-'+row.target:kind,target:description,recordId:row.id||row.name||row.email};
  await bucket.put('records/'+time.getTime()+'-'+crypto.randomUUID(),JSON.stringify(row));return reply('บันทึกแล้ว',201)
