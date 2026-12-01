@@ -228,8 +228,12 @@ async function publicSnapshot(bucket){
  const keys=await bucketKeys(bucket,'records/');
  const active=keys.slice(Math.max(0,keys.findLastIndex(key=>key.endsWith('~state'))));
  const revision=active.join('\n'),previous=publicSnapshots.get(bucket);
- if(previous?.revision===revision)return previous.pending;
- const pending=(async()=>{
+ if(previous?.revision===revision)return previous.snapshot;
+ const snapshot=await loadPublicSnapshot(bucket,active,revision);
+ publicSnapshots.set(bucket,{revision,snapshot});
+ return snapshot
+}
+async function loadPublicSnapshot(bucket,active,revision){
   let catalog;
   if(active.length){
    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(revision));
@@ -245,9 +249,6 @@ async function publicSnapshot(bucket){
    }
   }else catalog=records([]);
   return {catalog,media:mediaIn(catalog,new Map())}
- })();
- publicSnapshots.set(bucket,{revision,pending});
- try{return await pending}catch(error){if(publicSnapshots.get(bucket)?.pending===pending)publicSnapshots.delete(bucket);throw error}
 }
 async function publicSnapshotAfterCompaction(bucket){
  const catalog=records(await readEvents(bucket));return {catalog,media:mediaIn(catalog,new Map())}
