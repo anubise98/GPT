@@ -6,7 +6,7 @@
   "workers_dev": true,
   "build": { "command": "node build.mjs" },
   "r2_buckets": [
-    { "binding": "BUCKET", "bucket_name": "shirt-uniform-data" }
+    { "binding": "BUCKET", "bucket_name": "shirt" }
   ],
   "triggers": { "crons": ["0 * * * *"] }
 }
