@@ -29,6 +29,31 @@ test('gallery previews retain originals, fall back for old uploads, and require 
   assert.equal((await get('/api/preview-queue')).status,401);
 });
 
+test('an interrupted catalog request does not block another request',async()=>{
+ const catalog=await (await visit('/api/catalog')).json();
+ let signalStart,release;
+ const started=new Promise(resolve=>{signalStart=resolve});
+ const paused=new Promise(resolve=>{release=resolve});
+ let reads=0;
+ const bucket={
+  list:async()=>({objects:[{key:'records/1~state'}]}),
+  get:async key=>{
+   if(key.startsWith('indexes/')){
+    if(++reads===1){signalStart();await paused;throw Error('request ended')}
+    return null
+   }
+   return {json:async()=>({kind:'state',catalog,trash:[],ledger:[]})}
+  }
+ };
+ const get=()=>handle(new Request('https://store.example/api/catalog'),bucket,asset);
+ const first=assert.rejects(get(),/request ended/);
+ await started;
+ try{const result=await Promise.race([get(),new Promise((_,reject)=>{setTimeout(()=>reject(Error('shared pending request')),1500).unref()})]);assert.equal(result.status,200)}
+ finally{release();await first}
+ assert.equal((await get()).status,200);
+ assert.equal(reads,2)
+});
+
 test('a fresh store exposes its starter catalog', async () => {
   const response = await visit('/api/catalog');
   assert.equal(response.status, 200);
