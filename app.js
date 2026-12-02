@@ -587,14 +587,9 @@ async function loadManagement(mode,area){
  password.autocomplete='new-password';password.minLength=12;password.maxLength=128;username.maxLength=40;
  choose.onchange=()=>{const user=locals[choose.selectedIndex-1];username.value=user?.username||'';username.readOnly=!!user;password.value='';password.required=!user;password.placeholder=user?'เว้นว่างเพื่อใช้รหัสเดิม':'';lrSelect.selectedIndex=user?.role==='admin'?1:0};
  lf.append(el('button','บันทึกบัญชีร้าน'));lf.onsubmit=async e=>{e.preventDefault();try{await mutate('local-user',{create:choose.selectedIndex===0,username:username.value,password:password.value,role:lrSelect.selectedIndex?'admin':'viewer'},'users')}catch(err){$('msg').textContent=err.message}};
- area.append(el('hr'),el('h3','ผู้ใช้ ChatGPT'));const form=el('form');form.className='panel';area.append(form);
- const address=field(form,'อีเมลบัญชี ChatGPT','email'),role=field(form,'สิทธิ์การใช้งาน','',['ผู้ชม','แอดมิน']);
- form.append(el('button','บันทึกสิทธิ์'));
- form.onsubmit=async e=>{e.preventDefault();try{await mutate('user',{email:address.value,role:role.selectedIndex?'admin':'viewer'},'users')}catch(err){$('msg').textContent=err.message}};
- for(const user of rows){const line=el('div');line.className='manage-row';line.append(el('span',user.email+' · '+roles[user.role]));
- if(user.role!=='owner'){line.append(btn('แก้ไข',()=>{address.value=user.email;role.selectedIndex=user.role==='admin'?1:0;role.focus()}),btn('ลบสิทธิ์',()=>{
- line.replaceChildren(el('span','ลบสิทธิ์ '+user.email+'?'),btn('ยืนยัน',async()=>{try{await mutate('user',{email:user.email,role:'remove'},'users')}catch(err){$('msg').textContent=err.message}}),btn('ยกเลิก',()=>admin('users')))
- }))}area.append(line)}
+ area.append(el('hr'),el('h3','เจ้าของร้าน (Google)'));
+ for(const user of rows)area.append(el('p',user.email+' · เจ้าของร้าน'));
+ if(!rows.length)area.append(el('p','ยังไม่ได้กำหนดบัญชี Google เจ้าของร้าน'));
 }
 async function initialize(){
  if($('quote'))$('quote').onclick=()=>quote();

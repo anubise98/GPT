@@ -1,8 +1,11 @@
+import {googleAuth} from './google-auth.mjs';
+import {authStorage} from './auth-storage.mjs';
 import site from './dist/server/index.js';
 import {writeAccount} from './accounts.mjs';
 
 export default {
   async fetch(request, env) {
+    env = {...env, BUCKET:authStorage(env.BUCKET,env.AUTH_DB)};
     // Public Workers requests do not carry trusted ChatGPT identity headers.
     const headers = new Headers(request.headers);
     headers.delete('oai-authenticated-user-id');
@@ -22,6 +25,8 @@ export default {
         }
       }
     }
+    const auth = await googleAuth(forwarded, env);
+    if (auth) return auth;
     return site.fetch(forwarded, env);
   },
   scheduled(event, env, ctx) {
