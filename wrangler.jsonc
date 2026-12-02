@@ -4,9 +4,29 @@
   "main": "cloudflare-worker.mjs",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
-  "build": { "command": "node build.mjs" },
+  "build": {
+    "command": "node build.mjs"
+  },
   "r2_buckets": [
-    { "binding": "BUCKET", "bucket_name": "shirt" }
+    {
+      "binding": "BUCKET",
+      "bucket_name": "shirt"
+    }
   ],
-  "triggers": { "crons": ["0 * * * *"] }
+  "triggers": {
+    "crons": [
+      "0 * * * *"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "shirt-uniform-auth",
+      "database_id": "f20ce544-a4cb-4ec3-9f8e-b6a99e1f42eb"
+    }
+  ],
+  "vars": {
+    "AUTH_ORIGIN": "https://shirt-uniform.iamreminder-bas.workers.dev",
+    "GOOGLE_OWNER_EMAIL": "bas.phumin@gmail.com"
+  }
 }

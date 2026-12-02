@@ -300,14 +300,14 @@ async function routeRequest(req,bucket,assets,context={}){
  if(['/workspace.html','/classic.html'].includes(path))return reply('',404);
  const protectedRead=adminRoute||['/api/preview-queue','/api/users','/api/requests','/api/trash','/api/local-users','/api/history'].includes(path);
  const check=protectedRead||path==='/api/session'||(req.method==='POST'&&!['/api/inquiry','/api/login','/api/logout'].includes(path));
- const local=check?await localIdentity(req,bucket):null;
- const email=local?'local:'+local.username:normalizeEmail(context.email),owner=normalizeEmail(context.owner);
+ const local=check?await localIdentity(req,bucket,context.googleOwner):null;
+ const email=local?(local.email||'local:'+local.username):normalizeEmail(context.email),owner=normalizeEmail(context.owner);
  // The owner's identity and local roles are already verified for these read-only routes.
  const directRoleRead=req.method==='GET'&&(local||context.userId&&email&&email===owner)&&(adminRoute||['/api/session','/api/local-users'].includes(path));
  const events=check&&!directRoleRead&&(local||context.userId)&&email?await readEvents(bucket):[];
  const users=memberships(events,owner),role=local?local.role:context.userId&&email?users.get(email):null;
  const allowed=role==='owner'||role==='admin';
- if(path==='/api/session'&&req.method==='GET')return privateJson({admin:allowed,local:!!local});
+ if(path==='/api/session'&&req.method==='GET')return privateJson({admin:allowed,local:!!local,provider:local?.provider||'local',role:role||null});
  if(check&&!allowed&&adminRoute){const page=await assets('/login.html');const headers=new Headers(page.headers);headers.set('Cache-Control','private, no-store');return new Response(page.body,{headers})}
  if(check&&!allowed)return new Response('เฉพาะผู้ดูแลร้านที่ลงชื่อเข้าใช้',{status:context.userId?403:401,headers:{'Content-Type':'text/plain;charset=UTF-8','Cache-Control':'private, no-store'}});
  if(maintenance){
@@ -322,7 +322,8 @@ async function routeRequest(req,bucket,assets,context={}){
   const status=new Map(events.filter(e=>e.kind==='request-status').map(e=>[e.id,e.done]));
   return privateJson((await readEvents(bucket,'inquiries/')).reverse().map(r=>({...r,done:status.get(r.id)===true})))
  }
- if(req.method==='GET'&&path==='/api/users')return privateJson([...users].map(([email,role])=>({email,role})));
+ if(req.method==='GET'&&path==='/api/users')return privateJson(context.googleOwner?[{email:context.googleOwner,role:'owner'}]:[]);
+ if(path==='/api/user')return reply('ใช้บัญชี Google เจ้าของร้านหรือบัญชี Local',410);
  if(req.method==='GET'&&path==='/api/history')return privateJson(events.filter(e=>e.audit).reverse().map(e=>e.audit));
  if(req.method==='GET'&&adminRoute){
   const response=await assets(path.replace(/\/$/,'')==='/admin/classic'?'/classic.html':'/workspace.html');const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');

@@ -8,10 +8,14 @@ async function passwordHash(password,salt){
 }
 const readObject=async (bucket,key)=>{const o=await bucket.get(key);return o?o.json():null};
 const validUsername=username=>typeof username==='string'&&/^[a-z0-9][a-z0-9_.-]{2,39}$/.test(username);
-export async function localIdentity(req,bucket){
+export async function localIdentity(req,bucket,googleOwner){
  const token=sessionToken(req);if(!token)return null;
  const session=await readObject(bucket,'sessions/'+await digest(token));
  if(!session||session.expiry<=Date.now())return null;
+ if(session.provider==='google'){
+  if(!googleOwner||session.email!==googleOwner.trim().toLowerCase())return null;
+  return {username:session.email,role:'owner',userId:'google:'+session.sub,provider:'google',email:session.email}
+ }
  const account=await readObject(bucket,'accounts/'+session.username);
  if(!account||account.version!==session.version)return null;
  return {username:account.username,role:account.role,userId:'local:'+account.username}
