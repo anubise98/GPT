@@ -555,7 +555,7 @@ function showGalleryImage(src,name,detail='',thumbnail){
  let viewer=$('galleryViewer');
  if(!viewer){
   viewer=el('dialog');viewer.id='galleryViewer';viewer.setAttribute('aria-label','ภาพขยาย');
-  const close=btn('ปิด',()=>viewer.close());
+  const close=btn('×',()=>viewer.close());close.className='viewer-close';close.setAttribute('aria-label','ปิด');
   const status=el('div');status.setAttribute('role','status');viewer.append(close,el('img'),status);document.body.append(viewer);
   viewer.addEventListener('close',()=>{galleryRequest++});
   viewer.addEventListener('click',event=>{
