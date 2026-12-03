@@ -88,7 +88,7 @@ function records(rows,trash=new Map()){
   if(row.kind==='collection')collection={...collection,...row.collection};
   if(row.kind==='user'&&row.role==='remove'&&row.key)trash.set(row.key,{key:row.key,target:'user',id:row.email,label:row.email,expires:Date.parse(audit.time)+retentionMs,snapshot:{role:row.previous}});
   if(row.kind==='section')addSection({id:row.id,name:row.name,parentId:row.parentId||'',images:[],layout:row.layout||'gallery',text:row.text||''},!row.menuVersion);
-  if(row.kind==='section-content'&&sections.has(row.id))Object.assign(sections.get(row.id),{layout:row.layout,text:row.text,...(row.name?{name:row.name}:{})});
+  if(row.kind==='section-content'&&sections.has(row.id))Object.assign(sections.get(row.id),{layout:row.layout,text:row.text,...(row.name?{name:row.name}:{}),...(row.extras!==undefined?{extras:row.extras}:{})});
   if(row.kind==='restore'){
    const item=trash.get(row.key);if(!item||Date.parse(audit?.time)>=item.expires)continue;
    const {target,id,snapshot}=item;
@@ -163,8 +163,8 @@ function mediaIn(catalog,trash){
  const urls=new Set();
  for(const p of catalog.products)for(const s of p.images)urls.add(s);
  for(const s of catalog.slides)urls.add(s.image);
- for(const s of catalog.sections)for(const i of s.images)urls.add(i.src);
- for(const t of trash.values()){const s=t.snapshot;if(t.target==='section-photos')for(const image of s.images)urls.add(image.src);if(t.target==='section-photo')urls.add(s.image.src);if(t.target==='section')for(const entry of s.entries)for(const image of entry.images)urls.add(image.src);if(t.target==='photo')urls.add(s.src);if(t.target==='slide')urls.add(s.image);if(t.target==='product')for(const u of s.images)urls.add(u)}
+ for(const s of catalog.sections){for(const i of s.images)urls.add(i.src);if(s.extras?.lineQr)urls.add(s.extras.lineQr)}
+ for(const t of trash.values()){const s=t.snapshot;if(t.target==='section-photos')for(const image of s.images)urls.add(image.src);if(t.target==='section-photo')urls.add(s.image.src);if(t.target==='section')for(const entry of s.entries){for(const image of entry.images)urls.add(image.src);if(entry.extras?.lineQr)urls.add(entry.extras.lineQr)}if(t.target==='photo')urls.add(s.src);if(t.target==='slide')urls.add(s.image);if(t.target==='product')for(const u of s.images)urls.add(u)}
  return urls
 }
 export async function purgeExpired(bucket,now=Date.now()){
@@ -342,7 +342,7 @@ async function routeRequest(req,bucket,assets,context={}){
  if(req.method!=='POST'||!['/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/mobile-display','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
  const contentType=req.headers.get('Content-Type')||'';
- const multipart=contentType.startsWith('multipart/form-data')&&['/api/photo-preview','/api/product','/api/photo','/api/section-photo','/api/slide','/api/edit'].includes(path);
+ const multipart=contentType.startsWith('multipart/form-data')&&['/api/photo-preview','/api/product','/api/photo','/api/section-photo','/api/section-content','/api/slide','/api/edit'].includes(path);
  if(!multipart&&!contentType.startsWith('application/json'))return reply('',415);
  const limit=multipart?maxImageBytes+maxPreviewBytes+65536:path==='/api/inquiry'?12000:['/api/login','/api/logout'].includes(path)?4096:2850000;
  const tooLarge=()=>reply('รูปภาพต้องมีขนาดไม่เกิน 20 MB ต่อรูป',413);
@@ -463,7 +463,58 @@ async function routeRequest(req,bucket,assets,context={}){
   if(!['text','gallery','both','motion'].includes(data.layout)||typeof data.text!=='string'||data.text.length>8000)return reply('ตรวจสอบข้อความและรูปแบบ',400);
   if(data.name!==undefined&&(!name||name.length>80))return reply('ตรวจสอบชื่อเมนู',400);
   if(name&&catalog.sections.some(s=>s.id!==section.id&&s.name===name&&(s.parentId||'')===(section.parentId||'')))return reply('มีเมนูนี้แล้ว',409);
-  row={kind,id:section.id,name:name||section.name,layout:data.layout,text:data.text};description=section.name
+  let extras;
+  if(data.extras!==undefined||data.image||data.removeLineQr){
+   const raw=data.extras&&typeof data.extras==='object'?data.extras:{};
+   const rawMap=typeof raw.mapUrl==='string'?raw.mapUrl.trim():(section.extras?.mapUrl||'');
+   let mapUrl='';
+   if(rawMap){
+    if(rawMap.length>2000)return reply('ลิงก์ Google Maps ยาวเกินไป',400);
+    const srcMatch=rawMap.match(/<iframe\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+    const candidate=(srcMatch?(srcMatch[1]||srcMatch[2]):rawMap).replace(/&amp;/g,'&').trim();
+    if(/^https?:\/\//i.test(candidate)){
+     let parsed;try{parsed=new URL(candidate)}catch{return reply('ลิงก์ Google Maps ไม่ถูกต้อง',400)}
+     const host=parsed.hostname.toLowerCase();
+     const isGoogle=/^(?:www\.|maps\.)?google\.(?:com|co\.th)$/.test(host);
+     if(parsed.protocol!=='https:'||!isGoogle)return reply('กรุณาใช้ลิงก์จาก Google Maps หรือพิมพ์ชื่อสถานที่/พิกัด',400);
+     if(parsed.pathname.startsWith('/maps/embed')||(parsed.pathname.startsWith('/maps')&&parsed.searchParams.get('output')==='embed')){
+      mapUrl=parsed.toString()
+     }else{
+      const q=parsed.searchParams.get('q')||parsed.searchParams.get('query');
+      const coords=parsed.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+      const place=parsed.pathname.match(/\/maps\/place\/([^/]+)/);
+      const target=q||(coords?coords[1]+','+coords[2]:(place?decodeURIComponent(place[1].replace(/\+/g,' ')):null));
+      if(!target)return reply('ไม่พบพิกัดในลิงก์นี้ กรุณาใช้โค้ดฝังแผนที่ (Embed) หรือพิมพ์ชื่อสถานที่/พิกัดแทน',400);
+      mapUrl='https://maps.google.com/maps?q='+encodeURIComponent(target)+'&z=16&output=embed'
+     }
+    }else if(!/[<>]/.test(candidate)){
+     mapUrl='https://maps.google.com/maps?q='+encodeURIComponent(candidate)+'&z=16&output=embed'
+    }else{
+     return reply('รูปแบบโค้ดแผนที่ไม่ถูกต้อง กรุณาวางลิงก์หรือโค้ด <iframe> จาก Google Maps',400)
+    }
+   }
+   const mapTitle=typeof raw.mapTitle==='string'?raw.mapTitle.trim():(section.extras?.mapTitle||'');
+   const lineId=typeof raw.lineId==='string'?raw.lineId.trim():(section.extras?.lineId||'');
+   const lineLabel=typeof raw.lineLabel==='string'?raw.lineLabel.trim():(section.extras?.lineLabel||'');
+   let lineUrl=typeof raw.lineUrl==='string'?raw.lineUrl.trim():(section.extras?.lineUrl||'');
+   if(mapTitle.length>120||lineId.length>80||lineLabel.length>120||lineUrl.length>300)return reply('ข้อความแผนที่หรือ LINE ยาวเกินไป',400);
+   if(lineUrl){
+    let parsed;try{parsed=new URL(lineUrl)}catch{return reply('ลิงก์ LINE ไม่ถูกต้อง',400)}
+    if(parsed.protocol!=='https:'||!/^(?:line\.me|lin\.ee|page\.line\.me|liff\.line\.me)$/.test(parsed.hostname.toLowerCase()))return reply('กรุณาใช้ลิงก์ที่ขึ้นต้นด้วย https://line.me/ หรือ https://lin.ee/',400);
+    lineUrl=parsed.toString()
+   }
+   const position=['top','bottom'].includes(raw.position)?raw.position:(section.extras?.position||'bottom');
+   const layout=['side','side-reverse','stacked','center'].includes(raw.layout)?raw.layout:(section.extras?.layout||'side');
+   let lineQr=data.removeLineQr?'':(section.extras?.lineQr||'');
+   if(data.image){
+    const img=await decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูป QR Code แบบ JPG, PNG หรือ WebP',400);
+    const key='media/'+crypto.randomUUID()+'.'+img.type;
+    await saveImage(key,img);
+    lineQr='/'+key
+   }
+   extras=(mapUrl||lineQr||lineId||lineUrl)?{mapUrl,mapTitle,lineQr,lineId,lineUrl,lineLabel,position,layout}:null
+  }
+  row={kind,id:section.id,name:name||section.name,layout:data.layout,text:data.text,...(extras!==undefined?{extras}:{})};description=section.name
  }else if(kind==='section'){
   if(!name||name.length>80)return reply('กรุณาระบุชื่อเมนูไม่เกิน 80 ตัวอักษร',400);
   const parentId=data.parentId||'';

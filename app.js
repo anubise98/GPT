@@ -64,6 +64,52 @@ function priceField(form){
 function detail(p){openPanel(p.name);const hero=photo(p.images[0],p.name,'detailimg');panel.append(hero);if(p.images.length>1){const strip=el('div');p.images.forEach((src,i)=>{const b=btn('ภาพ '+(i+1),()=>hero.src=src);strip.append(b)});panel.append(strip)}panel.append(el('div',productSummary(p,true)),btn('ขอใบเสนอราคา',()=>quote(p.name)))}
 function field(form,label,type,options){const l=el('label',label),n=el(options?'select':'input');if(options)for(const value of options)n.append(el('option',value));else n.type=type;n.required=true;l.append(n);form.append(l);return n}
 const sectionGalleries=[];
+function parseClientMapUrl(raw){
+ const text=typeof raw==='string'?raw.trim():'';if(!text)return '';
+ const m=text.match(/<iframe\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+ const c=(m?(m[1]||m[2]):text).replace(/&amp;/g,'&').trim();
+ if(/^https?:\/\//i.test(c)){
+  try{
+   const u=new URL(c);
+   if(u.protocol!=='https:'||!/^(?:www\.|maps\.)?google\.(?:com|co\.th)$/.test(u.hostname.toLowerCase()))return '';
+   if(u.pathname.startsWith('/maps/embed')||(u.pathname.startsWith('/maps')&&u.searchParams.get('output')==='embed'))return u.toString();
+   const q=u.searchParams.get('q')||u.searchParams.get('query');
+   const coords=u.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+   const place=u.pathname.match(/\/maps\/place\/([^/]+)/);
+   const target=q||(coords?coords[1]+','+coords[2]:(place?decodeURIComponent(place[1].replace(/\+/g,' ')):null));
+   return target?'https://maps.google.com/maps?q='+encodeURIComponent(target)+'&z=16&output=embed':''
+  }catch{return ''}
+ }
+ return /[<>]/.test(c)?'':'https://maps.google.com/maps?q='+encodeURIComponent(c)+'&z=16&output=embed'
+}
+function renderSectionExtras(extras){
+ if(!extras)return null;
+ const mapUrl=parseClientMapUrl(extras.mapUrl);
+ const hasLine=!!(extras.lineQr||extras.lineId||extras.lineUrl);
+ if(!mapUrl&&!hasLine)return null;
+ const box=el('div');box.className='section-extras';
+ box.dataset.layout=extras.layout||'side';
+ box.dataset.count=String((mapUrl?1:0)+(hasLine?1:0));
+ if(mapUrl){
+  const card=el('div');card.className='extras-card extras-map';
+  card.append(el('h3',extras.mapTitle||'แผนที่ร้าน'));
+  const frame=el('iframe');frame.src=mapUrl;frame.loading='lazy';frame.referrerPolicy='no-referrer-when-downgrade';frame.allowFullscreen=true;frame.title=extras.mapTitle||'แผนที่ Google Maps';
+  card.append(frame);
+  const open=el('a','เปิดใน Google Maps');open.className='map-open';open.target='_blank';open.rel='noopener noreferrer';
+  try{const u=new URL(mapUrl);const q=u.searchParams.get('q');open.href=q?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q):mapUrl}catch{open.href=mapUrl}
+  card.append(open);box.append(card)
+ }
+ if(hasLine){
+  const card=el('div');card.className='extras-card extras-line';
+  card.append(el('h3',extras.lineLabel||'LINE Official'));
+  if(extras.lineQr){const qr=el('img');qr.src=extras.lineQr;qr.alt=extras.lineLabel||'LINE Official QR Code';qr.loading='lazy';card.append(qr)}
+  if(extras.lineId){const id=el('div',extras.lineId);id.className='line-id';card.append(id)}
+  const href=extras.lineUrl||(extras.lineId?'https://line.me/R/ti/p/'+encodeURIComponent(extras.lineId):'');
+  if(href){const a=el('a','เพิ่มเพื่อนทาง LINE');a.className='line-add-btn';a.href=href;a.target='_blank';a.rel='noopener noreferrer';card.append(a)}
+  box.append(card)
+ }
+ return box
+}
 function renderSections(){
  for(const dispose of sectionGalleries.splice(0))dispose();
  const links=$('menuLinks'),sections=$('sections');sections.replaceChildren();
@@ -106,10 +152,13 @@ function renderSections(){
   const children=data.sections.filter(s=>s.parentId===entry.id);
   navLink(section.id,entry.name,children);
   function renderContent(item,container){
+    const extrasNode=renderSectionExtras(item.extras);
+    if(extrasNode&&item.extras?.position==='top')container.append(extrasNode);
+    let dispose=()=>{};
     if(item.layout==='text'||item.layout==='both'){const copy=el('p',item.text);copy.className='request-detail';container.append(copy)}
     if(item.layout==='motion'){
      const gallery=el('figure');gallery.className='arc-gallery collection-slider';gallery.tabIndex=0;container.append(gallery);
-     return mountGallery(gallery,item.images.map(i=>({image:i.src,name:i.caption||item.name,detail:i.detail})),item.name)
+     dispose=mountGallery(gallery,item.images.map(i=>({image:i.src,name:i.caption||item.name,detail:i.detail})),item.name)
     }else if(item.layout!=='text'){
      const pageSize=12;
      const grid=el('div');grid.className='grid';container.append(grid);
@@ -126,7 +175,8 @@ function renderSections(){
      appendBatch();
      if(shown<item.images.length)container.append(moreWrap);
     }
-   return ()=>{}
+    if(extrasNode&&item.extras?.position!=='top')container.append(extrasNode);
+   return dispose
   }
   sectionGalleries.push(renderContent(entry,section));
   if(children.length){
@@ -512,9 +562,85 @@ function menuPanel(direct=false){
  const portfolio=roots.find(s=>s.order===0||s.id==='portfolio'||s.name==='ผลงานของเรา');
  const initial=entries.find(s=>s.id===selectedMenuId)||portfolio||entries[0];
  selected.selectedIndex=entries.indexOf(initial);
- selected.onchange=()=>{const s=current();selectedMenuId=s.id;menu.selectedIndex=selected.selectedIndex;renderMenuPreview(preview,s);title.value=s.name;settings.layout.value=s.layout||'gallery';settings.text.value=s.text||'';settings.layout.onchange()};
- edit.append(el('button','บันทึกการแก้ไข'));
- edit.onsubmit=async e=>{e.preventDefault();try{await mutate('section-content',{id:current().id,name:title.value,text:settings.text.value,layout:settings.layout.value},'menus')}catch(err){$('msg').textContent=err.message}};
+ const extrasBox=el('div');extrasBox.className='extras-editor';
+ extrasBox.append(el('h4','Google Maps และ LINE Official QR Code (ถ้ามี)'));
+ const posGrid=el('div');posGrid.className='extras-grid-2';extrasBox.append(posGrid);
+ const exPos=field(posGrid,'ตำแหน่งในหน้านี้','',['ด้านล่าง (ใต้ข้อความและรูปภาพ)','ด้านบน (ใต้ชื่อหมวด / เหนือรูปภาพ)']);
+ exPos.options[0].value='bottom';exPos.options[1].value='top';
+ const exLayout=field(posGrid,'การจัดวางแผนที่และ LINE QR','',['วางคู่กัน: แผนที่ซ้าย / LINE ขวา','วางคู่กัน: LINE ซ้าย / แผนที่ขวา','เรียงบน-ล่าง (เต็มความกว้าง)','จัดกึ่งกลาง (ขนาดกะทัดรัด)']);
+ exLayout.options[0].value='side';exLayout.options[1].value='side-reverse';exLayout.options[2].value='stacked';exLayout.options[3].value='center';
+ const mapInput=field(extrasBox,'ลิงก์ Google Maps, โค้ด <iframe> หรือชื่อสถานที่ / พิกัด','text');mapInput.required=false;mapInput.maxLength=2000;mapInput.placeholder='วางโค้ด <iframe ...>, ลิงก์ Google Maps หรือพิมพ์พิกัด เช่น 13.7465, 100.5347';
+ const mapTitle=field(extrasBox,'หัวข้อแผนที่ (ถ้ามี)','text');mapTitle.required=false;mapTitle.maxLength=120;mapTitle.placeholder='แผนที่ร้าน';
+ const mapBtns=el('div');mapBtns.className='extras-btn-row';
+ const sampleMapBtn=btn('ใส่ตัวอย่างแผนที่ปักหมุด (กรุงเทพฯ)',()=>{mapInput.value='https://maps.google.com/maps?q=13.7465,100.5347&z=16&output=embed';if(!mapTitle.value.trim())mapTitle.value='แผนที่ร้าน';syncExtrasPreview()});
+ const clearMapBtn=btn('ล้างแผนที่',()=>{mapInput.value='';syncExtrasPreview()});
+ mapBtns.append(sampleMapBtn,clearMapBtn);extrasBox.append(mapBtns);
+ const lineGrid=el('div');lineGrid.className='extras-grid-2';extrasBox.append(lineGrid);
+ const lineLabel=field(lineGrid,'หัวข้อกล่อง LINE (ถ้ามี)','text');lineLabel.required=false;lineLabel.maxLength=120;lineLabel.placeholder='ติดต่อสอบถามผ่าน LINE Official';
+ const lineId=field(lineGrid,'LINE ID (เช่น @shirtuniform)','text');lineId.required=false;lineId.maxLength=80;lineId.placeholder='@shirtuniform';
+ const lineUrl=field(extrasBox,'ลิงก์เพิ่มเพื่อน LINE (ถ้ามี เช่น https://lin.ee/...)','text');lineUrl.required=false;lineUrl.maxLength=300;lineUrl.placeholder='https://lin.ee/... (ถ้าไม่ใส่จะสร้างลิงก์จาก LINE ID ให้อัตโนมัติ)';
+ const qrPicker=fileField(extrasBox);qrPicker.required=false;qrPicker.previousSibling.textContent='อัปโหลดรูป QR Code ของ LINE Official (JPG / PNG / WebP)';
+ const qrRow=el('div');qrRow.className='extras-qr-row';
+ const qrThumb=el('img');qrThumb.alt='LINE QR Code';qrThumb.hidden=true;
+ let removeQrFlag=false,qrObjectUrl='';
+ const clearQrBtn=btn('ลบรูป QR Code',()=>{removeQrFlag=true;qrPicker.value='';if(qrObjectUrl){URL.revokeObjectURL(qrObjectUrl);qrObjectUrl=''}syncExtrasPreview()});
+ clearQrBtn.hidden=true;
+ qrRow.append(qrThumb,clearQrBtn);extrasBox.append(qrRow);
+ const extrasPreview=el('div');extrasBox.append(extrasPreview);
+ edit.append(extrasBox);
+ function activeQrSrc(){
+  if(qrObjectUrl)return qrObjectUrl;
+  return removeQrFlag?'':(current().extras?.lineQr||'')
+ }
+ function syncExtrasPreview(){
+  const qrSrc=activeQrSrc();
+  qrThumb.src=qrSrc;qrThumb.hidden=!qrSrc;clearQrBtn.hidden=!qrSrc;
+  extrasPreview.replaceChildren();
+  const node=renderSectionExtras({
+   mapUrl:mapInput.value,mapTitle:mapTitle.value.trim(),
+   lineQr:qrSrc,lineId:lineId.value.trim(),lineUrl:lineUrl.value.trim(),lineLabel:lineLabel.value.trim(),
+   position:exPos.value,layout:exLayout.value
+  });
+  if(node){
+   const label=el('small','ตัวอย่างการแสดงผล ('+(exPos.value==='top'?'แสดงด้านบนของหมวด':'แสดงด้านล่างของหมวด')+')');
+   extrasPreview.append(label,node)
+  }
+ }
+ for(const ctrl of [exPos,exLayout,mapInput,mapTitle,lineLabel,lineId,lineUrl]){ctrl.oninput=syncExtrasPreview;ctrl.onchange=syncExtrasPreview}
+ qrPicker.onchange=()=>{
+  removeQrFlag=false;
+  if(qrObjectUrl){URL.revokeObjectURL(qrObjectUrl);qrObjectUrl=''}
+  const f=qrPicker.files[0];if(f)qrObjectUrl=URL.createObjectURL(f);
+  syncExtrasPreview()
+ };
+ selected.onchange=()=>{
+  const s=current();selectedMenuId=s.id;menu.selectedIndex=selected.selectedIndex;renderMenuPreview(preview,s);
+  title.value=s.name;settings.layout.value=s.layout||'gallery';settings.text.value=s.text||'';settings.layout.onchange();
+  const ex=s.extras||{};
+  exPos.value=ex.position==='top'?'top':'bottom';
+  exLayout.value=['side','side-reverse','stacked','center'].includes(ex.layout)?ex.layout:'side';
+  mapInput.value=ex.mapUrl||'';mapTitle.value=ex.mapTitle||'';
+  lineLabel.value=ex.lineLabel||'';lineId.value=ex.lineId||'';lineUrl.value=ex.lineUrl||'';
+  removeQrFlag=false;qrPicker.value='';if(qrObjectUrl){URL.revokeObjectURL(qrObjectUrl);qrObjectUrl=''}
+  syncExtrasPreview()
+ };
+ const saveEdit=el('button','บันทึกการแก้ไข');edit.append(saveEdit);
+ edit.onsubmit=async e=>{
+  e.preventDefault();saveEdit.disabled=true;
+  try{
+   const qrFile=qrPicker.files[0]?readImage(qrPicker.files[0]):null;
+   await mutate('section-content',{
+    id:current().id,name:title.value,text:settings.text.value,layout:settings.layout.value,
+    extras:{
+     mapUrl:mapInput.value,mapTitle:mapTitle.value,
+     lineId:lineId.value,lineUrl:lineUrl.value,lineLabel:lineLabel.value,
+     position:exPos.value,layout:exLayout.value
+    },
+    ...(removeQrFlag&&!qrFile?{removeLineQr:true}:{}),
+    ...(qrFile?{image:qrFile}:{})
+   },direct?'menu-'+current().id:'menus')
+  }catch(err){$('msg').textContent=err.message;saveEdit.disabled=false}
+ };
  edit.append(btn('ลบเมนู',async()=>{const s=current();if(!confirm('ย้าย “'+s.name+'” และเมนูย่อยไปถังขยะ?'))return;
   try{await mutate('remove',{target:'section',id:s.id},'menus')}catch(err){$('msg').textContent=err.message}
  }));

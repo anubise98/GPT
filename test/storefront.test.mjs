@@ -173,3 +173,54 @@ test('section photo reordering preserves metadata and rejects mismatched image s
   ]);
 });
 
+test('section content validates and persists Google Maps embeds and LINE Official settings', async () => {
+  const objects = new Map();
+  const bucket = {
+    list: async ({prefix}) => ({objects: [...objects.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key}))}),
+    get: async key => objects.get(key) || null,
+    put: async (key, data) => { objects.set(key, {body: data, json: async () => JSON.parse(data)}); },
+  };
+  const owner = {userId: 'owner-1', email: 'owner@example.com', owner: 'owner@example.com'};
+  const saveContent = body => handle(new Request('https://store.example/api/section-content', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: 'https://store.example'},
+    body: JSON.stringify(body),
+  }), bucket, asset, owner);
+
+  const starter = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  const targetId = starter.sections[0].id;
+
+  const badMap = await saveContent({id: targetId, layout: 'text', text: 'โทร', extras: {mapUrl: 'https://evil.example/maps'}});
+  assert.equal(badMap.status, 400);
+  const badLine = await saveContent({id: targetId, layout: 'text', text: 'โทร', extras: {lineUrl: 'https://evil.example/line'}});
+  assert.equal(badLine.status, 400);
+
+  const saved = await saveContent({
+    id: targetId,
+    layout: 'text',
+    text: 'ติดต่อร้าน',
+    extras: {
+      mapUrl: '<iframe src="https://www.google.com/maps/embed?pb=!1m18&amp;q=test"></iframe>',
+      mapTitle: 'แผนที่ร้าน',
+      lineId: '@shirtuniform',
+      lineUrl: 'https://lin.ee/shirtuniform',
+      lineLabel: 'แอดไลน์ร้าน',
+      position: 'top',
+      layout: 'side-reverse',
+    },
+  });
+  assert.equal(saved.status, 201);
+
+  const catalog = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  const section = catalog.sections.find(s => s.id === targetId);
+  assert.deepEqual(section.extras, {
+    mapUrl: 'https://www.google.com/maps/embed?pb=!1m18&q=test',
+    mapTitle: 'แผนที่ร้าน',
+    lineQr: '',
+    lineId: '@shirtuniform',
+    lineUrl: 'https://lin.ee/shirtuniform',
+    lineLabel: 'แอดไลน์ร้าน',
+    position: 'top',
+    layout: 'side-reverse',
+  });
+});
