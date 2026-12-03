@@ -306,6 +306,85 @@ function heroPanel(){
   await mutate('hero',{...Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value])),sizes:Object.fromEntries(Object.entries(sizes).map(([key,input])=>[key,input.valueAsNumber]))},'hero')
  }catch(error){$('msg').textContent=error.message;save.disabled=false}}
 }
+function desktopPanel(){
+ const wrap=el('div');wrap.className='desktop-editor';panel.append(wrap);
+ const form=el('form');form.className='panel';wrap.append(form);
+ form.append(el('p','ปรับขนาดรูปสไลด์ส่วนเฮดเดอร์และตัวอักษรหน้าแรกบนหน้าจอคอมพิวเตอร์ พร้อมดูตัวอย่างหน้าเว็บแบบเรียลไทม์'));
+ const sizes={};
+ function rangeField(labelText,min,max,initial){
+  const label=el('label',labelText);
+  const row=el('div');row.className='mobile-range-row';
+  const range=el('input');range.type='range';range.min=min;range.max=max;range.step=1;range.value=initial;
+  const num=el('input');num.type='number';num.min=min;num.max=max;num.step=1;num.value=initial;num.required=true;
+  range.oninput=()=>{num.value=range.value;syncPreview()};
+  num.oninput=()=>{if(num.valueAsNumber>=min&&num.valueAsNumber<=max)range.value=num.value;syncPreview()};
+  row.append(range,num);label.append(row);form.append(label);
+  return {range,num}
+ }
+ const slideHome=rangeField('ขนาดรูปสไลด์ส่วนเฮดเดอร์ (%)',50,200,data.slideSizes?.home??100);
+ const slideGalleries=rangeField('ขนาดรูปสไลด์ในหมวด (%)',50,200,data.slideSizes?.galleries??100);
+ for(const [key,label] of [['eyebrow','ข้อความเหนือหัวเรื่อง'],['title','หัวเรื่องหลัก'],['description','คำอธิบาย'],['button','ข้อความบนปุ่ม']]){
+  sizes[key]=rangeField('ขนาด'+label+' (%)',50,200,data.hero.sizes?.[key]??100)
+ }
+ const actionRow=el('div');actionRow.className='mobile-form-actions';
+ const save=el('button','บันทึกการแสดงผลบนเว็บ');
+ const reset=btn('คืนค่าเริ่มต้น 100%',()=>{
+  slideHome.range.value=slideHome.num.value='100';
+  slideGalleries.range.value=slideGalleries.num.value='100';
+  for(const key of Object.keys(sizes))sizes[key].range.value=sizes[key].num.value='100';
+  syncPreview()
+ });
+ reset.className='secondary-btn';
+ actionRow.append(save,reset);form.append(actionRow);
+
+ // Live desktop web preview
+ const previewWrap=el('div');previewWrap.className='desktop-preview-wrap';
+ previewWrap.append(el('strong','ตัวอย่างการแสดงผลบนเว็บ (หน้าจอคอมพิวเตอร์)'));
+ const frame=el('div');frame.className='desktop-frame';
+ const chrome=el('div');chrome.className='desktop-chrome';
+ chrome.append(el('i'),el('i'),el('i'),el('span',location.origin+'/'));
+ const dNav=el('div');dNav.className='desktop-nav';
+ dNav.append(el('strong',data.hero.eyebrow||data.footer.name||'Shirt-Uniform'));
+ const dLinks=el('div');dLinks.className='desktop-nav-links';
+ for(const root of data.sections.filter(s=>!s.parentId)){
+  const hasKids=data.sections.some(s=>s.parentId===root.id);
+  dLinks.append(el('span',root.name+(hasKids?' ⌄':'')));
+ }
+ dNav.append(dLinks);
+ const dHero=el('div');dHero.className='desktop-hero';
+ const dSpans={};
+ for(const [tag,key] of [['small','eyebrow'],['h1','title'],['p','description'],['a','button']]){
+  const node=el(tag);if(tag==='a')node.className='phone-btn';
+  const span=el('span',data.hero[key]||'');node.append(span);node.hidden=!data.hero[key];
+  dHero.append(node);dSpans[key]=span
+ }
+ const dSlides=el('div');dSlides.className='desktop-slide-strip';
+ for(const sl of (data.slides||[]).slice(0,4)){dSlides.append(photo(sl.image,sl.name))}
+ const dGrid=el('div');dGrid.className='desktop-grid';
+ const sampleImgs=data.sections.flatMap(s=>s.images||[]).slice(0,3);
+ for(const im of sampleImgs.length?sampleImgs:(data.slides||[]).slice(0,3).map(s=>({src:s.image,caption:s.name}))){
+  dGrid.append(photo(im.src,im.caption||''))
+ }
+ frame.append(chrome,dNav,dHero,dSlides,dGrid);
+ previewWrap.append(frame);wrap.append(previewWrap);
+
+ function syncPreview(){
+  for(const [key,pair] of Object.entries(sizes))dSpans[key].style.fontSize=(pair.num.valueAsNumber||100)+'%';
+  dSlides.style.setProperty('--slide-scale',String((slideHome.num.valueAsNumber||100)/100));
+ }
+ syncPreview();
+
+ form.onsubmit=async e=>{
+  e.preventDefault();save.disabled=true;
+  try{
+   await postChange('hero',{
+    eyebrow:data.hero.eyebrow,title:data.hero.title,description:data.hero.description,button:data.hero.button,
+    sizes:Object.fromEntries(Object.entries(sizes).map(([k,pair])=>[k,pair.num.valueAsNumber]))
+   });
+   await mutate('slide-sizes',{home:slideHome.num.valueAsNumber,galleries:slideGalleries.num.valueAsNumber},'desktop')
+  }catch(error){$('msg').textContent=error.message;save.disabled=false}
+ }
+}
 function mobilePanel(){
  const wrap=el('div');wrap.className='mobile-editor';panel.append(wrap);
  const form=el('form');form.className='panel';wrap.append(form);
@@ -506,7 +585,7 @@ function readFile(n){
 function readImage(f){if(f.size>20*1024*1024)throw Error('กรุณาเลือกรูปขนาดไม่เกิน 20 MB');return f}
 const adminGroups=[
  ['คลังรูปตามหมวด',[]],
- ['หน้าร้าน',[['hero','ข้อความหน้าแรก'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
+ ['หน้าร้าน',[['hero','ข้อความหน้าแรก'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
  ['ดูแลระบบ',[['users','ผู้ใช้งาน'],['trash','ถังขยะ'],['history','ประวัติการแก้ไข']]]
 ];
 function renderNavigation(){
@@ -538,7 +617,7 @@ function admin(mode='menus'){
   openPanel(active.textContent);document.title=[active.textContent,data.hero.eyebrow].filter(Boolean).join(' · ');
   if(location.hash!=='#'+mode)history.replaceState(null,'','#'+mode)
   if(mode.startsWith('menu-')){selectedMenuId=mode.slice(5);return menuPanel(true)}
- }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['hero','ข้อความหน้าแรก'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='mobile')return mobilePanel();if(mode==='menus')return menuPanel();if(['users','history','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
+ }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['hero','ข้อความหน้าแรก'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='desktop')return desktopPanel();if(mode==='mobile')return mobilePanel();if(mode==='menus')return menuPanel();if(['users','history','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
 if(mode==='category'){const name=field(f,'ชื่อหมวดหมู่','text');name.maxLength=80;payload=()=>({name:name.value})}
 if(mode==='product'){const name=field(f,'ชื่อรุ่นเสื้อ','text'),category=field(f,'หมวดหมู่','',data.categories),price=priceField(f),file=fileField(f);name.maxLength=80;payload=async()=>({name:name.value,category:category.value,price:price.value===''?null:price.valueAsNumber,image:await readFile(file)})}
 if(mode==='photo'){const item=field(f,'เพิ่มรูปให้สินค้า','',data.products.map(p=>p.name));const file=fileField(f);payload=async()=>({id:data.products[item.selectedIndex].id,image:await readFile(file)})}
