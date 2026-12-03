@@ -769,7 +769,25 @@ function showGalleryImage(src,name,detail='',thumbnail){
  if(!viewer){
   viewer=el('dialog');viewer.id='galleryViewer';viewer.setAttribute('aria-label','ภาพขยาย');
   const close=btn('×',()=>viewer.close());close.className='viewer-close';close.setAttribute('aria-label','ปิด');
-  const status=el('div');status.setAttribute('role','status');viewer.append(close,el('img'),status);document.body.append(viewer);
+  const status=el('div');status.setAttribute('role','status');
+  const actions=el('div');actions.className='viewer-actions';
+  const saveBtn=btn('บันทึกรูปภาพ',async()=>{
+   const currentSrc=viewer.dataset.src;if(!currentSrc)return;
+   const ext=(currentSrc.split('?')[0].match(/\.(jpe?g|png|webp)$/i)?.[0]||'.jpg').toLowerCase();
+   const base=(viewer.dataset.name||'shirt-uniform-photo').replace(/[\\/:*?"<>|]+/g,'-').trim()||'shirt-uniform-photo';
+   const filename=base.toLowerCase().endsWith(ext)?base:base+ext;
+   saveBtn.disabled=true;saveBtn.textContent='กำลังบันทึก…';
+   try{
+    const res=await fetch(currentSrc);if(!res.ok)throw Error();
+    const blob=await res.blob(),url=URL.createObjectURL(blob);
+    const a=el('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000)
+   }catch{
+    const a=el('a');a.href=currentSrc;a.download=filename;a.target='_blank';a.rel='noopener noreferrer';document.body.append(a);a.click();a.remove()
+   }finally{saveBtn.disabled=false;saveBtn.textContent='บันทึกรูปภาพ'}
+  });
+  saveBtn.className='viewer-save';actions.append(saveBtn);
+  viewer.append(close,el('img'),status,actions);document.body.append(viewer);
   viewer.addEventListener('close',()=>{galleryRequest++});
   viewer.addEventListener('click',event=>{
    if(event.target!==viewer)return;
@@ -777,13 +795,14 @@ function showGalleryImage(src,name,detail='',thumbnail){
    if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)viewer.close()
   })
  }
+ viewer.dataset.src=src;viewer.dataset.name=name||'';
  const image=thumbnail?.cloneNode(false)||el('img');
  image.removeAttribute('class');image.removeAttribute('style');image.loading='eager';image.alt=name;
  if(!thumbnail)image.src=previewUrl(src);
  viewer.querySelector('img').replaceWith(image);
  const status=viewer.querySelector('[role=status]');status.textContent='กำลังโหลดภาพขนาดเต็ม…';
  viewer.querySelector('p')?.remove();
- if(typeof detail==='string'&&detail.trim())viewer.append(el('p',detail));
+ if(typeof detail==='string'&&detail.trim())viewer.insertBefore(el('p',detail),viewer.querySelector('.viewer-actions'));
  if(!viewer.open)viewer.showModal();document.dispatchEvent(new Event('gallery-preview-open'));
  const full=new Image();full.alt=name;
  full.onload=()=>{if(request===galleryRequest&&viewer.open){image.replaceWith(full);status.textContent=''}};
