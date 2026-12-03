@@ -115,7 +115,7 @@ function renderSections(){
      const next=item.images.slice(shown,shown+pageSize);
      for(const image of next){const figure=el('figure');const label=image.caption||item.name;const zoom=btn('',()=>showGalleryImage(image.src,label,image.detail,zoom.querySelector('img')));zoom.className='photo-zoom';zoom.append(photo(image.src,label));figure.append(zoom);if(image.caption)figure.append(el('figcaption',image.caption));grid.append(figure)}
      shown+=next.length;
-     f(shown>=item.images.length)moreWrap.remove();
+     if(shown>=item.images.length)moreWrap.remove();
      }
      appendBatch();
      if(shown<item.images.length)container.append(moreWrap);
