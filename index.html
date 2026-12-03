@@ -66,6 +66,8 @@ summary{cursor:pointer;padding:8px 0}.request-detail label{display:flex;align-it
 .gallery-more{display:flex;justify-content:center;margin-top:24px}
 .gallery-more button{padding:11px 32px;border-radius:999px;background:transparent;color:#163444;border:1px solid #163444;font-weight:600;min-height:44px;transition:background .15s,color .15s}
 .gallery-more button:hover,.gallery-more button:focus-visible{background:#163444;color:#fff}
+.hero .copy span{font-size:var(--fs-desktop,100%)}
+@media(max-width:760px){.hero .copy span{font-size:var(--fs-mobile,var(--fs-desktop,100%))}.hero .copy h1,.hero .copy p{text-wrap:balance}.portfolio .grid{grid-template-columns:repeat(var(--mobile-cols,2),minmax(0,1fr))}}
 </style><header><nav class="wrap"><a class="brand" href="/">{{brand}}</a><div class="links"><div id="menuLinks">{{links}}</div></div></nav></header>
 <main><section class="hero"><div class="copy">{{hero}}</div><figure class="arc-gallery" aria-label="ภาพตัวอย่างเสื้อเชิ้ต" tabindex="0"><div class="arc-track"></div></figure></section>
 <p id="loadStatus" role="status"></p><div id="sections"></div></main>

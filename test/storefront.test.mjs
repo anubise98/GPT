@@ -103,3 +103,72 @@ test('collection changes require authentication', async () => {
   }), emptyBucket, asset);
   assert.equal(response.status, 401);
 });
+
+test('mobile display settings validate ranges, persist, and render responsive hero variables', async () => {
+  const objects = new Map();
+  const bucket = {
+    list: async ({prefix}) => ({objects: [...objects.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key}))}),
+    get: async key => objects.get(key) || null,
+    put: async (key, data) => { objects.set(key, {body: data, json: async () => JSON.parse(data)}); },
+  };
+  const owner = {userId: 'owner-1', email: 'owner@example.com', owner: 'owner@example.com'};
+  const post = (body, ctx = owner) => handle(new Request('https://store.example/api/mobile-display', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: 'https://store.example'},
+    body: JSON.stringify(body),
+  }), bucket, asset, ctx);
+
+  assert.equal((await post({sizes: {eyebrow: 90, title: 75, description: 95, button: 100}, slideHome: 90, columns: 2}, {})).status, 401);
+  assert.equal((await post({sizes: {eyebrow: 10, title: 75, description: 95, button: 100}, slideHome: 90, columns: 2})).status, 400);
+  assert.equal((await post({sizes: {eyebrow: 90, title: 75, description: 95, button: 100}, slideHome: 90, columns: 3})).status, 400);
+
+  const saved = await post({sizes: {eyebrow: 110, title: 72, description: 95, button: 100}, slideHome: 85, columns: 1});
+  assert.equal(saved.status, 201);
+
+  const catalog = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  assert.deepEqual(catalog.mobile, {sizes: {eyebrow: 110, title: 72, description: 95, button: 100}, slideHome: 85, columns: 1});
+
+  const html = await (await handle(new Request('https://store.example/'), bucket, async p => new Response(p === '/index.html' ? '{{hero}}' : p))).text();
+  assert.match(html, /--fs-desktop:100%;--fs-mobile:110%/);
+  assert.match(html, /--fs-desktop:100%;--fs-mobile:72%/);
+});
+
+test('section photo reordering preserves metadata and rejects mismatched image sets', async () => {
+  const initial = await (await visit('/api/catalog')).json();
+  const portfolio = initial.sections.find(s => s.id === 'portfolio');
+  portfolio.images = [
+    {src: '/media/a.jpeg', caption: 'A', detail: 'Detail A'},
+    {src: '/media/b.jpeg', caption: 'B', detail: 'Detail B'},
+    {src: '/media/c.jpeg', caption: 'C', detail: 'Detail C'},
+  ];
+  const objects = new Map([
+    ['records/1-public~state', {json: async () => ({kind: 'state', catalog: initial, trash: [], ledger: []})}],
+  ]);
+  const bucket = {
+    list: async ({prefix}) => ({objects: [...objects.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key}))}),
+    get: async key => objects.get(key) || null,
+    put: async (key, data) => { objects.set(key, {body: data, json: async () => JSON.parse(data)}); },
+  };
+  const owner = {userId: 'owner-1', email: 'owner@example.com', owner: 'owner@example.com'};
+  const reorder = (body, ctx = owner) => handle(new Request('https://store.example/api/section-photo-order', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: 'https://store.example'},
+    body: JSON.stringify(body),
+  }), bucket, asset, ctx);
+
+  assert.equal((await reorder({id: 'portfolio', images: ['/media/c.jpeg', '/media/a.jpeg', '/media/b.jpeg']}, {})).status, 401);
+  assert.equal((await reorder({id: 'portfolio', images: ['/media/c.jpeg', '/media/a.jpeg']})).status, 409);
+  assert.equal((await reorder({id: 'portfolio', images: ['/media/c.jpeg', '/media/c.jpeg', '/media/b.jpeg']})).status, 409);
+
+  const ok = await reorder({id: 'portfolio', images: ['/media/c.jpeg', '/media/a.jpeg', '/media/b.jpeg']});
+  assert.equal(ok.status, 201);
+
+  const updated = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  const imgs = updated.sections.find(s => s.id === 'portfolio').images;
+  assert.deepEqual(imgs, [
+    {src: '/media/c.jpeg', caption: 'C', detail: 'Detail C'},
+    {src: '/media/a.jpeg', caption: 'A', detail: 'Detail A'},
+    {src: '/media/b.jpeg', caption: 'B', detail: 'Detail B'},
+  ]);
+});
+
