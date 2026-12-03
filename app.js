@@ -34,8 +34,11 @@ async function makePreview(file){
 function photo(src,alt,cl){if(!src){const empty=el('span','ยังไม่มีรูปสินค้า');empty.className='placeholder';return empty}const n=el('img');n.loading='lazy';n.decoding='async';n.src=cl==='detailimg'?src:previewUrl(src);n.alt=alt;n.className=cl||'';return n}
 function openPanel(title){panel.replaceChildren(el('h2',title));$('msg').textContent='';if(!workspace&&!modal.open)modal.showModal()}
 document.querySelector('.close')?.addEventListener('click',()=>modal.close());
-async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';if(workspace){$('adminBrand').textContent=data.hero.eyebrow}else{render();renderHero();renderSections()}}
+const brandName=()=>data.hero.brand||data.hero.eyebrow||data.footer.name||'';
+async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';if(workspace){$('adminBrand').textContent=brandName()}else{render();renderHero();renderSections()}}
 function render(){
+ const brand=brandName(),brandEl=document.querySelector('header .brand');if(brandEl)brandEl.textContent=brand;
+ document.title=brand||data.hero.title||'หน้าร้าน';
  document.documentElement.style.setProperty('--mobile-cols',String(data.mobile?.columns===1?1:2));
  document.documentElement.style.setProperty('--mobile-nav-size',(data.mobile?.navFontSize??100)+'%');
  document.body.dataset.mobileNav=data.mobile?.navSingleLine?'single':'wrap';
@@ -345,6 +348,10 @@ function footerPanel(){
 }
 function heroPanel(){
  const form=el('form');form.className='panel';panel.append(form);
+ const brandWrap=el('label','ชื่อแบรนด์ / เมนูมุมซ้ายบนหน้าเว็บ'),brandInput=el('input');
+ brandInput.maxLength=100;brandInput.placeholder='เช่น Shirt-Uniform';
+ brandInput.value=data.hero.brand!==undefined?data.hero.brand:brandName();
+ brandWrap.append(brandInput);form.append(brandWrap);
  const inputs={},sizes={};
  for(const [key,label,max] of [['eyebrow','ข้อความเหนือหัวเรื่อง',100],['title','หัวเรื่องหลัก',160],['description','คำอธิบาย',1200],['button','ข้อความบนปุ่ม',80]]){
   const wrapper=el('label',label),input=el(key==='description'||key==='title'?'textarea':'input');
@@ -353,7 +360,7 @@ function heroPanel(){
  }
  const save=el('button','บันทึกข้อความหน้าแรก');form.append(save);
  form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{
-  await mutate('hero',{...Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value])),sizes:Object.fromEntries(Object.entries(sizes).map(([key,input])=>[key,input.valueAsNumber]))},'hero')
+  await mutate('hero',{brand:brandInput.value,...Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value])),sizes:Object.fromEntries(Object.entries(sizes).map(([key,input])=>[key,input.valueAsNumber]))},'hero')
  }catch(error){$('msg').textContent=error.message;save.disabled=false}}
 }
 function desktopPanel(){
@@ -394,7 +401,7 @@ function desktopPanel(){
  const chrome=el('div');chrome.className='desktop-chrome';
  chrome.append(el('i'),el('i'),el('i'),el('span',location.origin+'/'));
  const dNav=el('div');dNav.className='desktop-nav';
- dNav.append(el('strong',data.hero.eyebrow||data.footer.name||'Shirt-Uniform'));
+ dNav.append(el('strong',brandName()||'Shirt-Uniform'));
  const dLinks=el('div');dLinks.className='desktop-nav-links';
  for(const root of data.sections.filter(s=>!s.parentId)){
   const hasKids=data.sections.some(s=>s.parentId===root.id);
@@ -428,6 +435,7 @@ function desktopPanel(){
   e.preventDefault();save.disabled=true;
   try{
    await postChange('hero',{
+    ...(data.hero.brand!==undefined?{brand:data.hero.brand}:{}),
     eyebrow:data.hero.eyebrow,title:data.hero.title,description:data.hero.description,button:data.hero.button,
     sizes:Object.fromEntries(Object.entries(sizes).map(([k,pair])=>[k,pair.num.valueAsNumber]))
    });
@@ -480,7 +488,7 @@ function mobilePanel(){
  const previewWrap=el('div');previewWrap.className='phone-preview-wrap';
  previewWrap.append(el('strong','ตัวอย่างการแสดงผลบนมือถือ (375px)'));
  const frame=el('div');frame.className='phone-frame';
- const pHeader=el('div',data.hero.eyebrow||data.footer.name||'Shirt-Uniform');pHeader.className='phone-header';
+ const pHeader=el('div',brandName()||'Shirt-Uniform');pHeader.className='phone-header';
  const pNav=el('div');pNav.className='phone-nav';
  for(const root of data.sections.filter(s=>!s.parentId)){
   const hasKids=data.sections.some(s=>s.parentId===root.id);

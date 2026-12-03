@@ -263,7 +263,7 @@ async function storefront(bucket,assets){
  const roots=sections.filter(item=>!item.parentId);
  const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const anchor=item=>'#'+escape(item.anchor||'gallery-'+item.id);
- const brand=hero.eyebrow||footer.name||'';
+ const brand=hero.brand||hero.eyebrow||footer.name||'';
  const parts={
   brand:escape(brand),title:escape(brand||hero.title||'หน้าร้าน'),footerName:escape(footer.name),footerDescription:escape(footer.description),
   links:roots.map(item=>'<a href="'+anchor(item)+'">'+escape(item.name)+'</a>').join(''),
@@ -424,7 +424,8 @@ async function routeRequest(req,bucket,assets,context={}){
  }else if(kind==='hero'){
   const limits={eyebrow:100,title:160,description:1200,button:80};
   if(Object.entries(limits).some(([key,max])=>typeof data[key]!=='string'||data[key].length>max))return reply('ตรวจสอบความยาวข้อความ',400);
-  row={kind,hero:Object.fromEntries(Object.keys(limits).map(key=>[key,data[key].trim()]))};description='ข้อความหน้าแรก'
+  if(data.brand!==undefined&&(typeof data.brand!=='string'||data.brand.length>100))return reply('ตรวจสอบชื่อแบรนด์',400);
+  row={kind,hero:{...Object.fromEntries(Object.keys(limits).map(key=>[key,data[key].trim()])),...(data.brand!==undefined?{brand:data.brand.trim()}:{})}};description='ข้อความหน้าแรก'
   if(data.sizes!==undefined){
    if(!data.sizes||Object.keys(limits).some(k=>!validScale(data.sizes[k])))return reply('เลือกขนาดระหว่าง 50 ถึง 200%',400);
    row.hero.sizes=Object.fromEntries(Object.keys(limits).map(k=>[k,data.sizes[k]]))
