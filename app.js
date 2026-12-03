@@ -500,6 +500,22 @@ function desktopPanel(){
   row.append(range,num);label.append(row);form.append(label);
   return {range,num}
  }
+ const curSlideW=data.slideSizes?.width??280,curSlideH=data.slideSizes?.height??210,curSlideFit=data.slideSizes?.fit==='contain'?'contain':'cover';
+ const slideOrient=field(form,'แนวภาพสไลด์','',['แนวนอน (Landscape)','แนวตั้ง (Portrait)','สี่เหลี่ยมจัตุรัส (1:1)']);
+ slideOrient.options[0].value='landscape';slideOrient.options[1].value='portrait';slideOrient.options[2].value='square';
+ slideOrient.value=data.slideSizes?.orientation||(curSlideW===curSlideH?'square':curSlideW>curSlideH?'landscape':'portrait');
+ const slideW=rangeField('ความกว้างภาพสไลด์ (px)',120,640,curSlideW);
+ const slideH=rangeField('ความสูงภาพสไลด์ (px)',120,640,curSlideH);
+ const slideFit=field(form,'การแสดงภาพในกรอบสไลด์','',['เต็มกรอบอัตโนมัติ (Cover)','แสดงครบทั้งภาพไม่ตัดขอบ (Contain)']);
+ slideFit.options[0].value='cover';slideFit.options[1].value='contain';slideFit.value=curSlideFit;
+ slideOrient.onchange=()=>{
+  const w=slideW.num.valueAsNumber||280,h=slideH.num.valueAsNumber||210;
+  if(slideOrient.value==='portrait'&&w>=h){const nw=w===h?210:h,nh=w===h?280:w;slideW.range.value=slideW.num.value=String(nw);slideH.range.value=slideH.num.value=String(nh)}
+  else if(slideOrient.value==='landscape'&&w<=h){const nw=w===h?280:h,nh=w===h?210:w;slideW.range.value=slideW.num.value=String(nw);slideH.range.value=slideH.num.value=String(nh)}
+  else if(slideOrient.value==='square'){const s=Math.max(120,Math.min(640,Math.round((w+h)/2)));slideW.range.value=slideW.num.value=String(s);slideH.range.value=slideH.num.value=String(s)}
+  syncPreview()
+ };
+ slideFit.onchange=syncPreview;
  const slideHome=rangeField('ขนาดรูปสไลด์ส่วนเฮดเดอร์ (%)',40,300,data.slideSizes?.home??100);
  const slideGalleries=rangeField('ขนาดรูปสไลด์ในหมวด (%)',40,300,data.slideSizes?.galleries??100);
  for(const [key,label] of [['eyebrow','ข้อความเหนือหัวเรื่อง'],['title','หัวเรื่องหลัก'],['description','คำอธิบาย'],['button','ข้อความบนปุ่ม']]){
@@ -507,7 +523,8 @@ function desktopPanel(){
  }
  const actionRow=el('div');actionRow.className='mobile-form-actions';
  const save=el('button','บันทึกการแสดงผลบนเว็บ');
- const reset=btn('คืนค่าเริ่มต้น 100%',()=>{
+ const reset=btn('คืนค่าเริ่มต้น',()=>{
+  slideOrient.value='landscape';slideW.range.value=slideW.num.value='280';slideH.range.value=slideH.num.value='210';slideFit.value='cover';
   slideHome.range.value=slideHome.num.value='100';
   slideGalleries.range.value=slideGalleries.num.value='100';
   for(const key of Object.keys(sizes))sizes[key].range.value=sizes[key].num.value='100';
@@ -551,7 +568,12 @@ function desktopPanel(){
 
  function syncPreview(){
   for(const [key,pair] of Object.entries(sizes))dSpans[key].style.fontSize=(pair.num.valueAsNumber||100)+'%';
+  const w=slideW.num.valueAsNumber||280,h=slideH.num.valueAsNumber||210;
+  slideOrient.value=w===h?'square':w>h?'landscape':'portrait';
   dSlides.style.setProperty('--slide-scale',String((slideHome.num.valueAsNumber||100)/100));
+  dSlides.style.setProperty('--slide-w',w+'px');
+  dSlides.style.setProperty('--slide-h',h+'px');
+  dSlides.style.setProperty('--slide-fit',slideFit.value);
  }
  syncPreview();
 
@@ -564,7 +586,9 @@ function desktopPanel(){
     sizes:Object.fromEntries(Object.entries(sizes).map(([k,pair])=>[k,pair.num.valueAsNumber])),
     ...(data.hero.weights?{weights:data.hero.weights}:{})
    });
-   await mutate('slide-sizes',{home:slideHome.num.valueAsNumber,galleries:slideGalleries.num.valueAsNumber},'desktop')
+   const w=slideW.num.valueAsNumber,h=slideH.num.valueAsNumber;
+   const orient=w===h?'square':w>h?'landscape':'portrait';
+   await mutate('slide-sizes',{home:slideHome.num.valueAsNumber,galleries:slideGalleries.num.valueAsNumber,orientation:orient,width:w,height:h,fit:slideFit.value},'desktop')
   }catch(error){$('msg').textContent=error.message;save.disabled=false}
  }
 }
@@ -651,6 +675,9 @@ function mobilePanel(){
  function syncPreview(){
   for(const [key,pair] of Object.entries(sizes))pSpans[key].style.fontSize=(pair.num.valueAsNumber||100)+'%';
   pSlides.style.setProperty('--slide-scale',String((slideHome.num.valueAsNumber||100)/100));
+  pSlides.style.setProperty('--slide-w',(data.slideSizes?.width??280)+'px');
+  pSlides.style.setProperty('--slide-h',(data.slideSizes?.height??210)+'px');
+  pSlides.style.setProperty('--slide-fit',data.slideSizes?.fit==='contain'?'contain':'cover');
   pTop.dataset.inline=String(navMode.value==='inline');
   pHeader.style.setProperty('--mobile-brand-scale',String((brandFontSize.num.valueAsNumber||100)/100));
   pNav.dataset.single=String(navMode.value==='single'||navMode.value==='inline');
@@ -1156,6 +1183,9 @@ function showGalleryImage(src,name,detail='',thumbnail){
 }
 function mountGallery(gallery,items,label){
  const straight=gallery.classList.contains('collection-slider');
+ const baseW=data.slideSizes?.width??280,baseH=data.slideSizes?.height??210,aspect=baseH/baseW;
+ const fit=data.slideSizes?.fit==='contain'?'contain':'cover';
+ gallery.dataset.fit=fit;
  const mobileSlide=!straight&&matchMedia('(max-width:760px)').matches&&data.mobile?.slideHome;
  const scale=(mobileSlide||data.slideSizes[straight?'galleries':'home'])/100;gallery.style.setProperty('--slide-scale',scale);
  gallery.replaceChildren();gallery.hidden=!items.length;if(!items.length)return ()=>{};
@@ -1184,12 +1214,31 @@ function mountGallery(gallery,items,label){
  function resume(){cancelAnimationFrame(frame);lastTime=0;frame=requestAnimationFrame(animate)}
  function resize(){
   if(!visible)return;half=gallery.clientWidth/2;if(!half)return;
+  const mobile=matchMedia('(max-width:760px)').matches;
+  const curScale=((!straight&&mobile&&data.mobile?.slideHome)?data.mobile.slideHome:data.slideSizes[straight?'galleries':'home'])/100;
+  gallery.style.setProperty('--slide-scale',curScale);
+  let cardH=0;
   if(straight){
-   const mobile=matchMedia('(max-width:760px)').matches;
    const columns=mobile?2:3,gap=mobile?12:24;
-   width=(gallery.clientWidth-gap*(columns-1))/columns*scale;spacing=width+gap;
-  }else{width=Math.min(380,Math.max(148,half*.42))*scale;spacing=width*1.10}
-  gallery.style.setProperty('--card-width',width+'px');
+   width=(gallery.clientWidth-gap*(columns-1))/columns*curScale;
+   cardH=width*aspect;
+   spacing=width+gap;
+   gallery.style.setProperty('--gallery-height',Math.round(cardH)+'px');
+  }else{
+   if(mobile){
+    const mobileBaseW=Math.min(baseW*.68,gallery.clientWidth*.62);
+    width=Math.min(gallery.clientWidth*.88,mobileBaseW*curScale);
+    cardH=Math.min(480,width*aspect);
+   }else{
+    width=Math.min(gallery.clientWidth*.85,baseW*curScale);
+    cardH=Math.min(680,baseH*curScale);
+   }
+   spacing=width*1.10;
+   const extra=Math.min(84,Math.max(40,cardH*.26));
+   gallery.style.setProperty('--gallery-height',Math.round(cardH+extra)+'px');
+  }
+  gallery.style.setProperty('--card-width',Math.round(width)+'px');
+  gallery.style.setProperty('--card-height',Math.round(cardH)+'px');
   const slots=items.length===1?1:(straight?2*Math.ceil(gallery.clientWidth/spacing)+3:2*Math.ceil(half/spacing)+5);
   if(track.children.length!==slots){track.replaceChildren();for(let i=0;i<slots;i++){const img=el('img');img.className='arc-card';img.draggable=false;img.alt='';track.append(img)}}
   paint();resume()
@@ -1287,10 +1336,107 @@ function removalPanel(){
  for(const id of data.categories)removeRow('remove',id,{target:'category',id})
 }
 function slidePanel(){
- const settings=el('form');settings.className='panel';panel.append(settings);
- const home=sizeField(settings,'ขนาดรูปสไลด์หน้าแรก',data.slideSizes.home),galleries=sizeField(settings,'ขนาดรูปสไลด์ในหมวด',data.slideSizes.galleries);
- const apply=el('button','บันทึกขนาดรูป');settings.append(apply);
- settings.onsubmit=async e=>{e.preventDefault();apply.disabled=true;try{await mutate('slide-sizes',{home:home.valueAsNumber,galleries:galleries.valueAsNumber},'slides')}catch(err){$('msg').textContent=err.message;apply.disabled=false}};
+ const settings=el('form');settings.className='panel slide-config-box';panel.append(settings);
+ settings.append(el('h3','ตั้งค่าแนวภาพและขนาดสไลด์หน้าเว็บ'));
+ const curW=data.slideSizes?.width??280,curH=data.slideSizes?.height??210,curFit=data.slideSizes?.fit==='contain'?'contain':'cover';
+ const curHome=data.slideSizes?.home??100,curGal=data.slideSizes?.galleries??100;
+ function rangeControl(parent,labelText,min,max,initial){
+  const label=el('label',labelText);
+  const row=el('div');row.className='mobile-range-row';
+  const range=el('input');range.type='range';range.min=min;range.max=max;range.step=1;range.value=initial;
+  const num=el('input');num.type='number';num.min=min;num.max=max;num.step=1;num.value=initial;num.required=true;
+  range.oninput=()=>{num.value=range.value;syncSlidePreview()};
+  num.oninput=()=>{if(num.valueAsNumber>=min&&num.valueAsNumber<=max)range.value=num.value;syncSlidePreview()};
+  row.append(range,num);label.append(row);parent.append(label);
+  return {range,num}
+ }
+ const presets=[
+  {label:'แนวนอน 4:3 (280×210)',w:280,h:210,orient:'landscape'},
+  {label:'แนวนอนกว้าง 16:9 (340×190)',w:340,h:190,orient:'landscape'},
+  {label:'แนวตั้ง 3:4 (210×280)',w:210,h:280,orient:'portrait'},
+  {label:'แนวตั้งยาว 9:16 (190×330)',w:190,h:330,orient:'portrait'},
+  {label:'จัตุรัส 1:1 (240×240)',w:240,h:240,orient:'square'}
+ ];
+ const presetRow=el('div');presetRow.className='slide-preset-row';
+ const presetBtns=[];
+ for(const p of presets){
+  const b=btn(p.label,()=>{
+   orientSelect.value=p.orient;
+   widthCtrl.range.value=widthCtrl.num.value=String(p.w);
+   heightCtrl.range.value=heightCtrl.num.value=String(p.h);
+   syncSlidePreview()
+  });
+  presetBtns.push({p,b});presetRow.append(b)
+ }
+ settings.append(presetRow);
+
+ const topRow=el('div');topRow.className='slide-dim-grid';settings.append(topRow);
+ const orientSelect=field(topRow,'แนวภาพสไลด์','',['แนวนอน (Landscape)','แนวตั้ง (Portrait)','สี่เหลี่ยมจัตุรัส (1:1)']);
+ orientSelect.options[0].value='landscape';orientSelect.options[1].value='portrait';orientSelect.options[2].value='square';
+ orientSelect.value=data.slideSizes?.orientation||(curW===curH?'square':curW>curH?'landscape':'portrait');
+ const fitSelect=field(topRow,'การแสดงภาพในกรอบ','',['เต็มกรอบอัตโนมัติ (Cover)','แสดงครบทั้งภาพไม่ตัดขอบ (Contain)']);
+ fitSelect.options[0].value='cover';fitSelect.options[1].value='contain';fitSelect.value=curFit;
+
+ const dimRow=el('div');dimRow.className='slide-dim-grid';settings.append(dimRow);
+ const widthCtrl=rangeControl(dimRow,'ความกว้างภาพสไลด์ (px)',120,640,curW);
+ const heightCtrl=rangeControl(dimRow,'ความสูงภาพสไลด์ (px)',120,640,curH);
+
+ const scaleRow=el('div');scaleRow.className='slide-dim-grid';settings.append(scaleRow);
+ const homeCtrl=rangeControl(scaleRow,'ขยาย/ย่อสไลด์หน้าแรก (%)',40,300,curHome);
+ const galCtrl=rangeControl(scaleRow,'ขยาย/ย่อสไลด์ในหมวด (%)',40,300,curGal);
+
+ orientSelect.onchange=()=>{
+  const w=widthCtrl.num.valueAsNumber||280,h=heightCtrl.num.valueAsNumber||210;
+  if(orientSelect.value==='portrait'&&w>=h){const nw=w===h?210:h,nh=w===h?280:w;widthCtrl.range.value=widthCtrl.num.value=String(nw);heightCtrl.range.value=heightCtrl.num.value=String(nh)}
+  else if(orientSelect.value==='landscape'&&w<=h){const nw=w===h?280:h,nh=w===h?210:w;widthCtrl.range.value=widthCtrl.num.value=String(nw);heightCtrl.range.value=heightCtrl.num.value=String(nh)}
+  else if(orientSelect.value==='square'){const s=Math.max(120,Math.min(640,Math.round((w+h)/2)));widthCtrl.range.value=widthCtrl.num.value=String(s);heightCtrl.range.value=heightCtrl.num.value=String(s)}
+  syncSlidePreview()
+ };
+ fitSelect.onchange=syncSlidePreview;
+
+ const liveWrap=el('div');liveWrap.className='slide-live-preview';
+ const liveBadge=el('span');liveBadge.className='slide-live-badge';
+ const liveStrip=el('div');liveStrip.className='slide-live-strip';
+ const sampleSlides=(data.slides||[]).slice(0,4);
+ for(const sl of sampleSlides){liveStrip.append(photo(sl.image,sl.name))}
+ if(!sampleSlides.length)liveStrip.append(el('span','ยังไม่มีภาพสไลด์สำหรับแสดงตัวอย่าง'));
+ liveWrap.append(liveBadge,liveStrip);
+ settings.append(liveWrap);
+
+ function syncSlidePreview(){
+  const w=widthCtrl.num.valueAsNumber||280,h=heightCtrl.num.valueAsNumber||210,sc=(homeCtrl.num.valueAsNumber||100)/100;
+  const orient=w===h?'square':w>h?'landscape':'portrait';
+  orientSelect.value=orient;
+  const orientLabel=orient==='portrait'?'แนวตั้ง':orient==='square'?'สี่เหลี่ยมจัตุรัส':'แนวนอน';
+  const effW=Math.round(w*sc),effH=Math.round(h*sc);
+  liveBadge.textContent='ตัวอย่าง: '+orientLabel+' · กว้าง '+effW+' × สูง '+effH+' px (ฐาน '+w+'×'+h+' · สเกล '+Math.round(sc*100)+'%)';
+  const previewRatio=Math.min(1,220/Math.max(effW,effH,1));
+  const pw=Math.max(56,Math.round(effW*previewRatio)),ph=Math.max(56,Math.round(effH*previewRatio));
+  for(const img of liveStrip.querySelectorAll('img')){
+   img.style.width=pw+'px';img.style.height=ph+'px';img.style.objectFit=fitSelect.value;
+  }
+  for(const {p,b} of presetBtns)b.setAttribute('aria-pressed',String(p.w===w&&p.h===h));
+ }
+ syncSlidePreview();
+
+ const actionRow=el('div');actionRow.className='mobile-form-actions';
+ const apply=el('button','บันทึกการตั้งค่าสไลด์');
+ const resetBtn=btn('คืนค่าเริ่มต้น',()=>{
+  orientSelect.value='landscape';
+  widthCtrl.range.value=widthCtrl.num.value='280';heightCtrl.range.value=heightCtrl.num.value='210';
+  fitSelect.value='cover';
+  homeCtrl.range.value=homeCtrl.num.value='100';galCtrl.range.value=galCtrl.num.value='100';
+  syncSlidePreview()
+ });
+ resetBtn.className='secondary-btn';
+ actionRow.append(apply,resetBtn);settings.append(actionRow);
+ settings.onsubmit=async e=>{
+  e.preventDefault();apply.disabled=true;
+  const w=widthCtrl.num.valueAsNumber,h=heightCtrl.num.valueAsNumber;
+  const orient=w===h?'square':w>h?'landscape':'portrait';
+  try{await mutate('slide-sizes',{home:homeCtrl.num.valueAsNumber,galleries:galCtrl.num.valueAsNumber,orientation:orient,width:w,height:h,fit:fitSelect.value},'slides')}
+  catch(err){$('msg').textContent=err.message;apply.disabled=false}
+ };
 
  const preview=el('section');preview.className='menu-preview';panel.append(el('hr'),preview);
  preview.append(el('h3','รูปสไลด์หน้าแรก ('+data.slides.length+' รูป)'));

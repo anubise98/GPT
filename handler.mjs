@@ -48,7 +48,7 @@ const retentionMs=30*86400000;
 const allowedThaiFonts=['IBM Plex Sans Thai','Prompt','Kanit','Noto Sans Thai','Sarabun','Mitr','Anuphan','Chakra Petch'];
 const defaultTheme={preset:'sage',font:'IBM Plex Sans Thai',bg:'#fafaf6',heroBg:'#e6ebdf',heroEnd:'#d6e0d9',surface:'#ffffff',primary:'#163444',primaryInk:'#ffffff',ink:'#152e3b',border:'#cbd1cb'};
 function records(rows,trash=new Map()){
- let slideSizes={home:100,galleries:100};
+ let slideSizes={home:100,galleries:100,orientation:'landscape',width:280,height:210,fit:'cover'};
  let mobile={sizes:null,slideHome:null,columns:2,navSingleLine:false,navInlineBrand:false,navFontSize:100,brandFontSize:100};
  let theme={...defaultTheme};
  let footer={name:'Shirt-Uniform',description:'สตูดิโอยูนิฟอร์ม · ร้านตัวอย่าง'};
@@ -85,7 +85,7 @@ function records(rows,trash=new Map()){
    for(const t of row.trash)trash.set(t.key,t)
   }
   if(row.kind==='empty-trash')for(const key of row.keys){const item=trash.get(key);if(item)trash.set(key,{...item,expires:0})}
-  if(row.kind==='slide-sizes')slideSizes=row.sizes;
+  if(row.kind==='slide-sizes')slideSizes={...slideSizes,...row.sizes};
   if(row.kind==='mobile-display')mobile={...mobile,...row.mobile};
   if(row.kind==='theme')theme={...theme,...row.theme};
   if(row.kind==='footer')footer=row.footer;
@@ -540,7 +540,15 @@ async function routeRequest(req,bucket,assets,context={}){
   row={kind,theme:{preset,font,...Object.fromEntries(colorKeys.map(k=>[k,data[k].trim().toLowerCase()]))}};description='ธีมและฟอนต์ · '+font
  }else if(kind==='slide-sizes'){
   if(!validScale(data.home)||!validScale(data.galleries))return reply('เลือกขนาดระหว่าง 40 ถึง 300%',400);
-  row={kind,sizes:{home:data.home,galleries:data.galleries}};description='ขนาดรูปสไลด์'
+  const validDim=v=>Number.isInteger(v)&&v>=120&&v<=640;
+  const width=data.width===undefined?(catalog.slideSizes.width??280):data.width;
+  const height=data.height===undefined?(catalog.slideSizes.height??210):data.height;
+  if(!validDim(width)||!validDim(height))return reply('ระบุความกว้างและความสูงภาพสไลด์ระหว่าง 120 ถึง 640 พิกเซล',400);
+  const orientation=data.orientation===undefined?(width===height?'square':width>height?'landscape':'portrait'):(['landscape','portrait','square'].includes(data.orientation)?data.orientation:null);
+  if(!orientation)return reply('กรุณาเลือกแนวภาพสไลด์ให้ถูกต้อง',400);
+  const fit=data.fit===undefined?(catalog.slideSizes.fit??'cover'):(['cover','contain'].includes(data.fit)?data.fit:null);
+  if(!fit)return reply('กรุณาเลือกรูปแบบการแสดงภาพในกรอบให้ถูกต้อง',400);
+  row={kind,sizes:{home:data.home,galleries:data.galleries,orientation,width,height,fit}};description='ขนาดรูปสไลด์ · '+width+'×'+height+'px'
  }else if(kind==='footer'){
   if(typeof data.name!=='string'||data.name.length>120||typeof data.description!=='string'||data.description.length>1200)return reply('ตรวจสอบข้อความส่วนท้ายเว็บไซต์',400);
   row={kind,footer:{name:data.name.trim(),description:data.description.trim()}};description='ส่วนท้ายเว็บไซต์'
