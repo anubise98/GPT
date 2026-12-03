@@ -37,6 +37,8 @@ document.querySelector('.close')?.addEventListener('click',()=>modal.close());
 async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';if(workspace){$('adminBrand').textContent=data.hero.eyebrow}else{render();renderHero();renderSections()}}
 function render(){
  document.documentElement.style.setProperty('--mobile-cols',String(data.mobile?.columns===1?1:2));
+ document.documentElement.style.setProperty('--mobile-nav-size',(data.mobile?.navFontSize??100)+'%');
+ document.body.dataset.mobileNav=data.mobile?.navSingleLine?'single':'wrap';
  for(const [id,text] of [['footerName',data.footer.name],['footerDescription',data.footer.description]]){
   const node=$(id);node.textContent=text;node.hidden=!text
  }
@@ -324,6 +326,11 @@ function mobilePanel(){
   sizes[key]=rangeField('ขนาด'+label+'บนมือถือ (%)',40,200,def)
  }
  const slideHome=rangeField('ขนาดรูปสไลด์หน้าแรกบนมือถือ (%)',50,200,data.mobile?.slideHome??data.slideSizes?.home??100);
+ const navMode=field(form,'รูปแบบเมนูด้านบนบนมือถือ','',['ตัดบรรทัดอัตโนมัติ (แบบเดิม)','แสดงบรรทัดเดียว (ไม่ตกบรรทัด)']);
+ navMode.options[0].value='wrap';navMode.options[1].value='single';
+ navMode.value=data.mobile?.navSingleLine?'single':'wrap';
+ const navFontSize=rangeField('ขนาดตัวอักษรเมนูด้านบนบนมือถือ (%)',60,130,data.mobile?.navFontSize??100);
+ navMode.onchange=()=>{if(navMode.value==='single'&&navFontSize.num.valueAsNumber===100){navFontSize.range.value=navFontSize.num.value='85'}syncPreview()};
  const colsSelect=field(form,'จำนวนคอลัมน์แกลเลอรีบนมือถือ','',['2 คอลัมน์ (แนะนำ)','1 คอลัมน์ (ภาพใหญ่เต็มจอ)']);
  colsSelect.options[0].value='2';colsSelect.options[1].value='1';
  colsSelect.value=String(data.mobile?.columns===1?1:2);
@@ -334,6 +341,7 @@ function mobilePanel(){
  const reset=btn('ใช้ค่าเดียวกับหน้าจอคอม',()=>{
   for(const key of Object.keys(sizes)){const v=data.hero.sizes?.[key]??100;sizes[key].range.value=sizes[key].num.value=v}
   const sv=data.slideSizes?.home??100;slideHome.range.value=slideHome.num.value=sv;
+  navMode.value='wrap';navFontSize.range.value=navFontSize.num.value='100';
   colsSelect.value='2';syncPreview()
  });
  reset.className='secondary-btn';
@@ -344,6 +352,11 @@ function mobilePanel(){
  previewWrap.append(el('strong','ตัวอย่างการแสดงผลบนมือถือ (375px)'));
  const frame=el('div');frame.className='phone-frame';
  const pHeader=el('div',data.hero.eyebrow||data.footer.name||'Shirt-Uniform');pHeader.className='phone-header';
+ const pNav=el('div');pNav.className='phone-nav';
+ for(const root of data.sections.filter(s=>!s.parentId)){
+  const hasKids=data.sections.some(s=>s.parentId===root.id);
+  pNav.append(el('span',root.name+(hasKids?' ⌄':'')));
+ }
  const pHero=el('div');pHero.className='phone-hero';
  const pSpans={};
  for(const [tag,key] of [['small','eyebrow'],['h1','title'],['p','description'],['a','button']]){
@@ -358,12 +371,14 @@ function mobilePanel(){
  for(const im of sampleImgs.length?sampleImgs:(data.slides||[]).slice(0,4).map(s=>({src:s.image,caption:s.name}))){
   pGrid.append(photo(im.src,im.caption||''))
  }
- frame.append(pHeader,pHero,pSlides,pGrid);
+ frame.append(pHeader,pNav,pHero,pSlides,pGrid);
  previewWrap.append(frame);wrap.append(previewWrap);
 
  function syncPreview(){
   for(const [key,pair] of Object.entries(sizes))pSpans[key].style.fontSize=(pair.num.valueAsNumber||100)+'%';
   pSlides.style.setProperty('--slide-scale',String((slideHome.num.valueAsNumber||100)/100));
+  pNav.dataset.single=String(navMode.value==='single');
+  pNav.style.fontSize=(navFontSize.num.valueAsNumber||100)+'%';
   pGrid.style.gridTemplateColumns='repeat('+(colsSelect.value==='1'?1:2)+',minmax(0,1fr))';
  }
  syncPreview();
@@ -374,7 +389,9 @@ function mobilePanel(){
    await mutate('mobile-display',{
     sizes:Object.fromEntries(Object.entries(sizes).map(([k,pair])=>[k,pair.num.valueAsNumber])),
     slideHome:slideHome.num.valueAsNumber,
-    columns:Number(colsSelect.value)
+    columns:Number(colsSelect.value),
+    navSingleLine:navMode.value==='single',
+    navFontSize:navFontSize.num.valueAsNumber
    },'mobile')
   }catch(error){$('msg').textContent=error.message;save.disabled=false}
  }

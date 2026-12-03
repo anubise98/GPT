@@ -59,7 +59,7 @@ export async function googleAuth(request,env,fetcher=fetch){
   await env.BUCKET.put('sessions/'+await hash(token),JSON.stringify({...identity,expiry:Date.now()+8*3600000}));
   const headers=new Headers({Location:'/admin','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
   headers.append('Set-Cookie',cookie('',0));
-  headers.append('Set-Cookie',`fw_session=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800`);
+  headers.append('Set-Cookie',`fw_session=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=28800`);
   return new Response(null,{status:303,headers});
  }catch{return response(null,303,{Location:'/login?error=google','Set-Cookie':cookie('',0)})}
 }

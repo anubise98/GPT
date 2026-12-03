@@ -1,4 +1,6 @@
 const next=['/admin','/manage','/admin/classic'].includes(location.pathname.replace(/\/$/,''))?location.pathname:'/admin';
+const goNext=()=>{if(location.pathname===next&&!location.search)location.reload();else location.replace(next)};
+fetch('/api/session',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(s=>{if(s?.admin)goNext()}).catch(()=>{});
 if(new URLSearchParams(location.search).has('error'))document.querySelector('[role=status]').textContent='เข้าสู่ระบบ Google ไม่สำเร็จ กรุณาเลือกบัญชีเจ้าของร้านและลองอีกครั้ง';
 fetch('/api/auth-options',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(config=>{
  document.getElementById('google').hidden=!config.google;
@@ -11,6 +13,6 @@ document.querySelector('form').onsubmit=async e=>{
   if(!r.ok)throw Error(await r.text());
   const session=await(await fetch('/api/session',{cache:'no-store'})).json();
   if(!session.admin)throw Error('บัญชีนี้ไม่มีสิทธิ์จัดการร้าน');
-  location.replace(next);
+  goNext();
  }catch(err){document.querySelector('[role=status]').textContent=err.message}finally{b.disabled=false}
 };

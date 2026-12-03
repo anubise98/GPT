@@ -40,7 +40,9 @@ test('Google owner can log in, create a local admin, revoke its sessions, and lo
  const callback=new Request(origin+'/auth/google/callback?state='+target.searchParams.get('state')+'&code=test-code',{headers:{Cookie:start.headers.get('Set-Cookie').split(';')[0]}});
  const done=await googleAuth(callback,config,async url=>url.includes('/token')?Response.json({id_token:await jwt({nonce:target.searchParams.get('nonce')})}):certs());
  assert.equal(done.headers.get('Location'),'/admin');
- const session=done.headers.getSetCookie().find(v=>v.startsWith('fw_session=')).split(';')[0];
+ const sessionHeader=done.headers.getSetCookie().find(v=>v.startsWith('fw_session='));
+ assert.match(sessionHeader,/Secure; HttpOnly; SameSite=Lax/);
+ const session=sessionHeader.split(';')[0];
  const req=new Request(origin+'/admin',{headers:{Cookie:session}});
  assert.equal((await localIdentity(req,store,owner)).role,'owner');
  assert.equal(await localIdentity(req,store,'changed@gmail.com'),null);
