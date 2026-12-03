@@ -311,3 +311,35 @@ test('visitor counter starts at 81,500 and admin analytics returns daily/weekly/
   assert.equal(stats.series.monthly.length, 12);
   assert.ok(stats.series.yearly.length >= 2);
 });
+
+test('slide reordering persists order and rejects mismatched slide IDs', async () => {
+  const initial = await (await handle(new Request('https://store.example/api/catalog'), {
+    list: async () => ({objects: []}),
+    get: async () => null,
+  }, asset)).json();
+  initial.slides = [
+    {id: 'sl-1', name: 'Slide 1', detail: '', image: '/media/s1.jpeg'},
+    {id: 'sl-2', name: 'Slide 2', detail: '', image: '/media/s2.jpeg'},
+    {id: 'sl-3', name: 'Slide 3', detail: '', image: '/media/s3.jpeg'},
+  ];
+  const objects = new Map([
+    ['records/1-public~state', {json: async () => ({kind: 'state', catalog: initial, trash: [], ledger: []})}],
+  ]);
+  const bucket = {
+    list: async ({prefix}) => ({objects: [...objects.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key}))}),
+    get: async key => objects.get(key) || null,
+    put: async (key, data) => { objects.set(key, {body: data, json: async () => JSON.parse(data)}); },
+  };
+  const owner = {userId: 'owner-1', email: 'owner@example.com', owner: 'owner@example.com'};
+  const reorder = ids => handle(new Request('https://store.example/api/slide-order', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: 'https://store.example'},
+    body: JSON.stringify({ids}),
+  }), bucket, asset, owner);
+
+  assert.equal((await reorder(['sl-1', 'sl-2'])).status, 409);
+  assert.equal((await reorder(['sl-3', 'sl-1', 'sl-2'])).status, 201);
+
+  const updated = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  assert.deepEqual(updated.slides.map(s => s.id), ['sl-3', 'sl-1', 'sl-2']);
+});

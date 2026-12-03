@@ -112,6 +112,7 @@ function records(rows,trash=new Map()){
   if(row.kind==='photo-detail'){const image=sections.get(row.id)?.images.find(i=>i.src===row.image);if(image)image.detail=row.detail}
   if(row.kind==='section-photo'){const images=sections.get(row.id)?.images;if(images&&!images.some(i=>i.src===row.image))images.push({src:row.image,caption:row.caption,detail:row.detail||''})}
   if(row.kind==='section-photo-order'){const section=sections.get(row.id);if(section){const bySrc=new Map(section.images.map(i=>[i.src,i]));const ordered=row.images.map(src=>bySrc.get(src)).filter(Boolean);const seen=new Set(ordered.map(i=>i.src));section.images=[...ordered,...section.images.filter(i=>!seen.has(i.src))]}}
+  if(row.kind==='slide-order'){const ordered=row.ids.map(id=>slides.get(id)).filter(Boolean);const seen=new Set(ordered.map(s=>s.id));const rest=[...slides.values()].filter(s=>!seen.has(s.id));slides.clear();for(const s of [...ordered,...rest])slides.set(s.id,s)}
   if(row.kind==='category')categories.add(row.name);
   if(row.kind==='product')products.set(row.id,{...row,category:categories.has(row.category)?row.category:'',images:[...row.images]});
   if(row.kind==='photo')products.get(row.id)?.images.push(row.image);
@@ -429,7 +430,7 @@ async function routeRequest(req,bucket,assets,context={}){
   return privateJson([...mediaIn(records(events),new Map())].filter(src=>mediaPath.test(src)&&!saved.has(previewKey(src))))
  }
  if(req.method==='GET'){if(/^\/media\/[\w-]+\.(jpeg|png|webp)$/.test(path)){const {media}=await publicSnapshot(bucket);if(!media.has(path))return reply('',404);const preview=url.searchParams.get('size')==='preview'&&await bucket.get(previewKey(path));const obj=preview||await bucket.get(path.slice(1));if(obj?.httpEtag&&req.headers.get('If-None-Match')===obj.httpEtag)return new Response(null,{status:304,headers:{ETag:obj.httpEtag,'Cache-Control':'private, max-age=120'}});return obj?new Response(obj.body,{headers:{...(obj.httpEtag?{ETag:obj.httpEtag}:{}),'Content-Type':preview?'image/webp':'image/'+path.split('.').pop(),'Cache-Control':'private, max-age=120','X-Content-Type-Options':'nosniff'}}):reply('',404)}return assets(path)}
- if(req.method!=='POST'||!['/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/mobile-display','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
+ if(req.method!=='POST'||!['/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/slide-order','/api/mobile-display','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
  const contentType=req.headers.get('Content-Type')||'';
  const multipart=contentType.startsWith('multipart/form-data')&&['/api/photo-preview','/api/hero','/api/product','/api/photo','/api/section-photo','/api/section-content','/api/slide','/api/edit'].includes(path);
@@ -496,6 +497,12 @@ async function routeRequest(req,bucket,assets,context={}){
    return reply('รายการรูปเปลี่ยนแล้ว กรุณาเปิดหมวดใหม่ก่อนจัดลำดับ',409)
   }
   row={kind,id:section.id,images:data.images};description=section.name+' · '+data.images.length+' รูป'
+ }else if(kind==='slide-order'){
+  const current=new Set(catalog.slides.map(s=>s.id));
+  if(!Array.isArray(data.ids)||data.ids.length!==current.size||new Set(data.ids).size!==current.size||data.ids.some(id=>typeof id!=='string'||!current.has(id))){
+   return reply('รายการสไลด์เปลี่ยนแล้ว กรุณารีเฟรชก่อนจัดลำดับ',409)
+  }
+  row={kind,ids:data.ids};description='สไลด์หน้าแรก · '+data.ids.length+' รูป'
  }else if(kind==='mobile-display'){
   const keys=['eyebrow','title','description','button'];
   const sizes=data.sizes===null?null:(data.sizes&&!keys.some(k=>!validMobileScale(data.sizes[k]))?Object.fromEntries(keys.map(k=>[k,data.sizes[k]])):undefined);
