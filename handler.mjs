@@ -47,7 +47,7 @@ function expandState(rows){
 const retentionMs=30*86400000;
 function records(rows,trash=new Map()){
  let slideSizes={home:100,galleries:100};
- let mobile={sizes:null,slideHome:null,columns:2,navSingleLine:false,navFontSize:100};
+ let mobile={sizes:null,slideHome:null,columns:2,navSingleLine:false,navInlineBrand:false,navFontSize:100,brandFontSize:100};
  let footer={name:'Shirt-Uniform',description:'สตูดิโอยูนิฟอร์ม · ร้านตัวอย่าง'};
  let hero={eyebrow:'Shirt-Uniform / UNIFORM STUDIO',title:'เสื้อเชิ้ตทำงานสำหรับทีมคุณ',description:'เลือกเชิ้ตให้เข้ากับงาน ตั้งแต่วันประชุมในออฟฟิศ จนถึงวันที่ต้องต้อนรับลูกค้า',button:'เลือกดูเสื้อเชิ้ต'};
  let collection={eyebrow:'SHIRT COLLECTION',title:'คอลเลกชันเสื้อเชิ้ต',allLabel:'ทั้งหมด'};
@@ -412,9 +412,13 @@ async function routeRequest(req,bucket,assets,context={}){
   if(columns===undefined)return reply('เลือกจำนวนคอลัมน์บนมือถือ 1 หรือ 2 คอลัมน์',400);
   const navSingleLine=data.navSingleLine===undefined?false:(typeof data.navSingleLine==='boolean'?data.navSingleLine:undefined);
   if(navSingleLine===undefined)return reply('ตรวจสอบรูปแบบแถบเมนูบนมือถือ',400);
+  const navInlineBrand=data.navInlineBrand===undefined?false:(typeof data.navInlineBrand==='boolean'?data.navInlineBrand:undefined);
+  if(navInlineBrand===undefined)return reply('ตรวจสอบตำแหน่งแถบเมนูบนมือถือ',400);
   const navFontSize=data.navFontSize===undefined?100:(Number.isInteger(data.navFontSize)&&data.navFontSize>=60&&data.navFontSize<=130?data.navFontSize:undefined);
   if(navFontSize===undefined)return reply('เลือกขนาดตัวอักษรเมนูบนมือถือระหว่าง 60 ถึง 130%',400);
-  row={kind,mobile:{sizes,slideHome,columns,navSingleLine,navFontSize}};description='การแสดงผลบนมือถือ'
+  const brandFontSize=data.brandFontSize===undefined?100:(Number.isInteger(data.brandFontSize)&&data.brandFontSize>=60&&data.brandFontSize<=150?data.brandFontSize:undefined);
+  if(brandFontSize===undefined)return reply('เลือกขนาดชื่อแบรนด์บนมือถือระหว่าง 60 ถึง 150%',400);
+  row={kind,mobile:{sizes,slideHome,columns,navSingleLine,navInlineBrand,navFontSize,brandFontSize}};description='การแสดงผลบนมือถือ'
  }else if(kind==='slide-sizes'){
   if(!validScale(data.home)||!validScale(data.galleries))return reply('เลือกขนาดระหว่าง 50 ถึง 200%',400);
   row={kind,sizes:{home:data.home,galleries:data.galleries}};description='ขนาดรูปสไลด์'

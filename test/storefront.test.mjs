@@ -122,12 +122,13 @@ test('mobile display settings validate ranges, persist, and render responsive he
   assert.equal((await post({sizes: {eyebrow: 10, title: 75, description: 95, button: 100}, slideHome: 90, columns: 2})).status, 400);
   assert.equal((await post({sizes: {eyebrow: 90, title: 75, description: 95, button: 100}, slideHome: 90, columns: 3})).status, 400);
   assert.equal((await post({sizes: {eyebrow: 90, title: 75, description: 95, button: 100}, slideHome: 90, columns: 2, navFontSize: 40})).status, 400);
+  assert.equal((await post({sizes: {eyebrow: 90, title: 75, description: 95, button: 100}, slideHome: 90, columns: 2, brandFontSize: 200})).status, 400);
 
-  const saved = await post({sizes: {eyebrow: 110, title: 72, description: 95, button: 100}, slideHome: 85, columns: 1, navSingleLine: true, navFontSize: 82});
+  const saved = await post({sizes: {eyebrow: 110, title: 72, description: 95, button: 100}, slideHome: 85, columns: 1, navSingleLine: true, navInlineBrand: true, navFontSize: 75, brandFontSize: 80});
   assert.equal(saved.status, 201);
 
   const catalog = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
-  assert.deepEqual(catalog.mobile, {sizes: {eyebrow: 110, title: 72, description: 95, button: 100}, slideHome: 85, columns: 1, navSingleLine: true, navFontSize: 82});
+  assert.deepEqual(catalog.mobile, {sizes: {eyebrow: 110, title: 72, description: 95, button: 100}, slideHome: 85, columns: 1, navSingleLine: true, navInlineBrand: true, navFontSize: 75, brandFontSize: 80});
 
   const html = await (await handle(new Request('https://store.example/'), bucket, async p => new Response(p === '/index.html' ? '{{hero}}' : p))).text();
   assert.match(html, /--fs-desktop:100%;--fs-mobile:110%/);

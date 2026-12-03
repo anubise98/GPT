@@ -41,7 +41,8 @@ function render(){
  document.title=brand||data.hero.title||'หน้าร้าน';
  document.documentElement.style.setProperty('--mobile-cols',String(data.mobile?.columns===1?1:2));
  document.documentElement.style.setProperty('--mobile-nav-size',(data.mobile?.navFontSize??100)+'%');
- document.body.dataset.mobileNav=data.mobile?.navSingleLine?'single':'wrap';
+ document.documentElement.style.setProperty('--mobile-brand-scale',String((data.mobile?.brandFontSize??100)/100));
+ document.body.dataset.mobileNav=data.mobile?.navInlineBrand?'inline':(data.mobile?.navSingleLine?'single':'wrap');
  for(const [id,text] of [['footerName',data.footer.name],['footerDescription',data.footer.description]]){
   const node=$(id);node.textContent=text;node.hidden=!text
  }
@@ -463,11 +464,19 @@ function mobilePanel(){
   sizes[key]=rangeField('ขนาด'+label+'บนมือถือ (%)',40,200,def)
  }
  const slideHome=rangeField('ขนาดรูปสไลด์หน้าแรกบนมือถือ (%)',50,200,data.mobile?.slideHome??data.slideSizes?.home??100);
- const navMode=field(form,'รูปแบบเมนูด้านบนบนมือถือ','',['ตัดบรรทัดอัตโนมัติ (แบบเดิม)','แสดงบรรทัดเดียว (ไม่ตกบรรทัด)']);
- navMode.options[0].value='wrap';navMode.options[1].value='single';
- navMode.value=data.mobile?.navSingleLine?'single':'wrap';
+ const navMode=field(form,'รูปแบบเมนูด้านบนบนมือถือ','',['ตัดบรรทัดอัตโนมัติ (แบบเดิม)','แสดงบรรทัดเดียว (อยู่ใต้ชื่อแบรนด์)','แสดงบรรทัดเดียวกับชื่อแบรนด์']);
+ navMode.options[0].value='wrap';navMode.options[1].value='single';navMode.options[2].value='inline';
+ navMode.value=data.mobile?.navInlineBrand?'inline':(data.mobile?.navSingleLine?'single':'wrap');
+ const brandFontSize=rangeField('ขนาดชื่อแบรนด์บนมือถือ (%)',60,150,data.mobile?.brandFontSize??100);
  const navFontSize=rangeField('ขนาดตัวอักษรเมนูด้านบนบนมือถือ (%)',60,130,data.mobile?.navFontSize??100);
- navMode.onchange=()=>{if(navMode.value==='single'&&navFontSize.num.valueAsNumber===100){navFontSize.range.value=navFontSize.num.value='85'}syncPreview()};
+ navMode.onchange=()=>{
+  if(navMode.value==='single'&&navFontSize.num.valueAsNumber===100){navFontSize.range.value=navFontSize.num.value='85'}
+  if(navMode.value==='inline'){
+   if(brandFontSize.num.valueAsNumber===100)brandFontSize.range.value=brandFontSize.num.value='80';
+   if(navFontSize.num.valueAsNumber===100)navFontSize.range.value=navFontSize.num.value='75';
+  }
+  syncPreview()
+ };
  const colsSelect=field(form,'จำนวนคอลัมน์แกลเลอรีบนมือถือ','',['2 คอลัมน์ (แนะนำ)','1 คอลัมน์ (ภาพใหญ่เต็มจอ)']);
  colsSelect.options[0].value='2';colsSelect.options[1].value='1';
  colsSelect.value=String(data.mobile?.columns===1?1:2);
@@ -478,7 +487,7 @@ function mobilePanel(){
  const reset=btn('ใช้ค่าเดียวกับหน้าจอคอม',()=>{
   for(const key of Object.keys(sizes)){const v=data.hero.sizes?.[key]??100;sizes[key].range.value=sizes[key].num.value=v}
   const sv=data.slideSizes?.home??100;slideHome.range.value=slideHome.num.value=sv;
-  navMode.value='wrap';navFontSize.range.value=navFontSize.num.value='100';
+  navMode.value='wrap';brandFontSize.range.value=brandFontSize.num.value='100';navFontSize.range.value=navFontSize.num.value='100';
   colsSelect.value='2';syncPreview()
  });
  reset.className='secondary-btn';
@@ -488,12 +497,14 @@ function mobilePanel(){
  const previewWrap=el('div');previewWrap.className='phone-preview-wrap';
  previewWrap.append(el('strong','ตัวอย่างการแสดงผลบนมือถือ (375px)'));
  const frame=el('div');frame.className='phone-frame';
+ const pTop=el('div');pTop.className='phone-top';
  const pHeader=el('div',brandName()||'Shirt-Uniform');pHeader.className='phone-header';
  const pNav=el('div');pNav.className='phone-nav';
  for(const root of data.sections.filter(s=>!s.parentId)){
   const hasKids=data.sections.some(s=>s.parentId===root.id);
   pNav.append(el('span',root.name+(hasKids?' ⌄':'')));
  }
+ pTop.append(pHeader,pNav);
  const pHero=el('div');pHero.className='phone-hero';
  const pSpans={};
  for(const [tag,key] of [['small','eyebrow'],['h1','title'],['p','description'],['a','button']]){
@@ -508,13 +519,15 @@ function mobilePanel(){
  for(const im of sampleImgs.length?sampleImgs:(data.slides||[]).slice(0,4).map(s=>({src:s.image,caption:s.name}))){
   pGrid.append(photo(im.src,im.caption||''))
  }
- frame.append(pHeader,pNav,pHero,pSlides,pGrid);
+ frame.append(pTop,pHero,pSlides,pGrid);
  previewWrap.append(frame);wrap.append(previewWrap);
 
  function syncPreview(){
   for(const [key,pair] of Object.entries(sizes))pSpans[key].style.fontSize=(pair.num.valueAsNumber||100)+'%';
   pSlides.style.setProperty('--slide-scale',String((slideHome.num.valueAsNumber||100)/100));
-  pNav.dataset.single=String(navMode.value==='single');
+  pTop.dataset.inline=String(navMode.value==='inline');
+  pHeader.style.setProperty('--mobile-brand-scale',String((brandFontSize.num.valueAsNumber||100)/100));
+  pNav.dataset.single=String(navMode.value==='single'||navMode.value==='inline');
   pNav.style.fontSize=(navFontSize.num.valueAsNumber||100)+'%';
   pGrid.style.gridTemplateColumns='repeat('+(colsSelect.value==='1'?1:2)+',minmax(0,1fr))';
  }
@@ -527,8 +540,10 @@ function mobilePanel(){
     sizes:Object.fromEntries(Object.entries(sizes).map(([k,pair])=>[k,pair.num.valueAsNumber])),
     slideHome:slideHome.num.valueAsNumber,
     columns:Number(colsSelect.value),
-    navSingleLine:navMode.value==='single',
-    navFontSize:navFontSize.num.valueAsNumber
+    navSingleLine:navMode.value==='single'||navMode.value==='inline',
+    navInlineBrand:navMode.value==='inline',
+    navFontSize:navFontSize.num.valueAsNumber,
+    brandFontSize:brandFontSize.num.valueAsNumber
    },'mobile')
   }catch(error){$('msg').textContent=error.message;save.disabled=false}
  }
