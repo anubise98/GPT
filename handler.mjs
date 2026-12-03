@@ -88,7 +88,7 @@ function records(rows,trash=new Map()){
   if(row.kind==='collection')collection={...collection,...row.collection};
   if(row.kind==='user'&&row.role==='remove'&&row.key)trash.set(row.key,{key:row.key,target:'user',id:row.email,label:row.email,expires:Date.parse(audit.time)+retentionMs,snapshot:{role:row.previous}});
   if(row.kind==='section')addSection({id:row.id,name:row.name,parentId:row.parentId||'',images:[],layout:row.layout||'gallery',text:row.text||''},!row.menuVersion);
-  if(row.kind==='section-content'&&sections.has(row.id))Object.assign(sections.get(row.id),{layout:row.layout,text:row.text,...(row.name?{name:row.name}:{}),...(row.extras!==undefined?{extras:row.extras}:{})});
+  if(row.kind==='section-content'&&sections.has(row.id))Object.assign(sections.get(row.id),{layout:row.layout,text:row.text,...(row.name?{name:row.name}:{}),...(row.textWeight?{textWeight:row.textWeight}:{}),...(row.extras!==undefined?{extras:row.extras}:{})});
   if(row.kind==='restore'){
    const item=trash.get(row.key);if(!item||Date.parse(audit?.time)>=item.expires)continue;
    const {target,id,snapshot}=item;
@@ -163,8 +163,9 @@ function mediaIn(catalog,trash){
  const urls=new Set();
  for(const p of catalog.products)for(const s of p.images)urls.add(s);
  for(const s of catalog.slides)urls.add(s.image);
- for(const s of catalog.sections){for(const i of s.images)urls.add(i.src);if(s.extras?.lineQr)urls.add(s.extras.lineQr)}
- for(const t of trash.values()){const s=t.snapshot;if(t.target==='section-photos')for(const image of s.images)urls.add(image.src);if(t.target==='section-photo')urls.add(s.image.src);if(t.target==='section')for(const entry of s.entries){for(const image of entry.images)urls.add(image.src);if(entry.extras?.lineQr)urls.add(entry.extras.lineQr)}if(t.target==='photo')urls.add(s.src);if(t.target==='slide')urls.add(s.image);if(t.target==='product')for(const u of s.images)urls.add(u)}
+ if(catalog.hero?.logo)urls.add(catalog.hero.logo);
+ for(const s of catalog.sections){for(const i of s.images)urls.add(i.src);if(s.extras?.lineQr)urls.add(s.extras.lineQr);if(s.extras?.textQr)urls.add(s.extras.textQr)}
+ for(const t of trash.values()){const s=t.snapshot;if(t.target==='section-photos')for(const image of s.images)urls.add(image.src);if(t.target==='section-photo')urls.add(s.image.src);if(t.target==='section')for(const entry of s.entries){for(const image of entry.images)urls.add(image.src);if(entry.extras?.lineQr)urls.add(entry.extras.lineQr);if(entry.extras?.textQr)urls.add(entry.extras.textQr)}if(t.target==='photo')urls.add(s.src);if(t.target==='slide')urls.add(s.image);if(t.target==='product')for(const u of s.images)urls.add(u)}
  return urls
 }
 export async function purgeExpired(bucket,now=Date.now()){
@@ -257,25 +258,109 @@ async function loadPublicSnapshot(bucket,active,revision){
 async function publicSnapshotAfterCompaction(bucket){
  const catalog=records(await readEvents(bucket));return {catalog,media:mediaIn(catalog,new Map())}
 }
-async function storefront(bucket,assets){
- const [template,{catalog}]=await Promise.all([assets('/index.html').then(page=>page.text()),publicSnapshot(bucket)]);
+const visitorBaseCount=81500;
+const analyticsKey='analytics/views.json';
+const bangkokDay=(ms=Date.now())=>new Date(ms+7*3600000).toISOString().slice(0,10);
+async function readViewMap(bucket,db){
+ if(db){
+  try{
+   await db.prepare('CREATE TABLE IF NOT EXISTS page_views (day TEXT PRIMARY KEY, views INTEGER NOT NULL DEFAULT 0)').run();
+   const res=await db.prepare('SELECT day, views FROM page_views ORDER BY day ASC').all();
+   const map={};for(const r of res.results||[])map[r.day]=Number(r.views)||0;
+   return map
+  }catch{}
+ }
+ try{const obj=await bucket.get(analyticsKey);const raw=obj?await obj.json():{};return raw&&typeof raw==='object'?raw:{}}catch{return {}}
+}
+async function recordVisit(bucket,db,now=Date.now()){
+ const day=bangkokDay(now);
+ if(db){
+  try{
+   await db.prepare('CREATE TABLE IF NOT EXISTS page_views (day TEXT PRIMARY KEY, views INTEGER NOT NULL DEFAULT 0)').run();
+   await db.prepare('INSERT INTO page_views (day, views) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET views = views + 1').bind(day).run();
+   const row=await db.prepare('SELECT COALESCE(SUM(views),0) AS total, COALESCE(MAX(CASE WHEN day=? THEN views ELSE 0 END),0) AS today FROM page_views').bind(day).first();
+   const recorded=Number(row?.total)||0;
+   return {total:visitorBaseCount+recorded,today:Number(row?.today)||0,recorded}
+  }catch{}
+ }
+ const map=await readViewMap(bucket,null);
+ map[day]=(Number(map[day])||0)+1;
+ await bucket.put(analyticsKey,JSON.stringify(map));
+ const recorded=Object.values(map).reduce((a,b)=>a+(Number(b)||0),0);
+ return {total:visitorBaseCount+recorded,today:map[day],recorded}
+}
+function comparePeriod(current,previous){
+ const diff=current-previous;
+ const pct=previous>0?Math.round((diff/previous)*1000)/10:(current>0?100:0);
+ return {current,previous,diff,pct}
+}
+async function readVisitStats(bucket,db,now=Date.now()){
+ const map=await readViewMap(bucket,db);
+ const recordedTotal=Object.values(map).reduce((a,b)=>a+(Number(b)||0),0);
+ const dayKey=offset=>bangkokDay(now-offset*86400000);
+ const sumRange=(startOffset,count)=>{let s=0;for(let i=0;i<count;i++)s+=Number(map[dayKey(startOffset+i)])||0;return s};
+ const todayKey=dayKey(0);
+ const [yr,mo]=todayKey.split('-').map(Number);
+ const ym=(y,m)=>y+'-'+String(m).padStart(2,'0');
+ const sumPrefix=prefix=>Object.entries(map).reduce((a,[k,v])=>k.startsWith(prefix)?a+(Number(v)||0):a,0);
+ const thisMonthKey=ym(yr,mo);
+ const prevMo=mo===1?12:mo-1,prevMoYr=mo===1?yr-1:yr;
+ const prevMonthKey=ym(prevMoYr,prevMo);
+ const daily=[];
+ for(let i=13;i>=0;i--){const k=dayKey(i);daily.push({key:k,label:k.slice(5),views:Number(map[k])||0})}
+ const weekly=[];
+ for(let w=7;w>=0;w--){
+  const start=dayKey(w*7+6),end=dayKey(w*7);
+  weekly.push({key:start+'..'+end,label:start.slice(5)+'–'+end.slice(5),views:sumRange(w*7,7)})
+ }
+ const monthly=[];
+ for(let m=11;m>=0;m--){
+  const d=new Date(Date.UTC(yr,mo-1-m,1));
+  const k=ym(d.getUTCFullYear(),d.getUTCMonth()+1);
+  monthly.push({key:k,label:k,views:sumPrefix(k)})
+ }
+ const yearsSet=new Set([String(yr-1),String(yr)]);
+ for(const k of Object.keys(map))if(/^\d{4}-/.test(k))yearsSet.add(k.slice(0,4));
+ const yearly=[...yearsSet].sort().map(y=>({key:y,label:y,views:sumPrefix(y+'-')}));
+ return {
+  base:visitorBaseCount,
+  recordedTotal,
+  total:visitorBaseCount+recordedTotal,
+  todayKey,
+  compare:{
+   daily:comparePeriod(Number(map[todayKey])||0,Number(map[dayKey(1)])||0),
+   weekly:comparePeriod(sumRange(0,7),sumRange(7,7)),
+   monthly:comparePeriod(sumPrefix(thisMonthKey),sumPrefix(prevMonthKey)),
+   yearly:comparePeriod(sumPrefix(yr+'-'),sumPrefix((yr-1)+'-'))
+  },
+  series:{daily,weekly,monthly,yearly}
+ }
+}
+async function storefront(bucket,assets,db){
+ const [template,{catalog},viewMap]=await Promise.all([assets('/index.html').then(page=>page.text()),publicSnapshot(bucket),readViewMap(bucket,db)]);
  const {hero,footer,sections,slideSizes,mobile,slides}=catalog;
  const roots=sections.filter(item=>!item.parentId);
  const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const anchor=item=>'#'+escape(item.anchor||'gallery-'+item.id);
  const brand=hero.brand||hero.eyebrow||footer.name||'';
+ const logo=hero.logo?escape(hero.logo):'';
+ const totalViews=visitorBaseCount+Object.values(viewMap).reduce((a,b)=>a+(Number(b)||0),0);
  const parts={
-  brand:escape(brand),title:escape(brand||hero.title||'หน้าร้าน'),footerName:escape(footer.name),footerDescription:escape(footer.description),
+  brand:escape(brand),brandLogo:logo?'<img class="brand-logo" src="'+logo+'" alt="">':'',
+  favicon:logo?'<link id="siteFavicon" rel="icon" href="'+logo+'">':'<link id="siteFavicon" rel="icon" href="data:,">',
+  visitorCount:'ผู้เข้าชมเว็บไซต์ทั้งหมด '+totalViews.toLocaleString('en-US')+' ครั้ง',
+  title:escape(brand||hero.title||'หน้าร้าน'),footerName:escape(footer.name),footerDescription:escape(footer.description),
   links:roots.map(item=>'<a href="'+anchor(item)+'">'+escape(item.name)+'</a>').join(''),
   hero:[['small','eyebrow'],['h1','title'],['p','description'],['a','button']].map(([tag,key])=>{
    const link=tag==='a'?' class="btn" href="'+(roots.length?anchor(roots[0]):'#sections')+'"':'';
    const hidden=!hero[key]||(tag==='a'&&!roots.length)?' hidden':'';
    const desktop=Number(hero.sizes?.[key]??100),mob=Number(mobile?.sizes?.[key]??desktop);
-   return '<'+tag+link+hidden+'><span style="--fs-desktop:'+desktop+'%;--fs-mobile:'+mob+'%">'+escape(hero[key])+'</span></'+tag+'>'
+   const fw=hero.weights?.[key]==='bold'?';--fw:700':hero.weights?.[key]==='normal'?';--fw:400':'';
+   return '<'+tag+link+hidden+'><span style="--fs-desktop:'+desktop+'%;--fs-mobile:'+mob+'%'+fw+'">'+escape(hero[key])+'</span></'+tag+'>'
   }).join(''),
   catalog:JSON.stringify({hero,footer,sections,slideSizes,mobile,slides:slides.map(({id,image,name,detail})=>({id,image,name,detail}))}).replace(/</g,'\\u003c')
  };
- return new Response(template.replace(/\{\{(\w+)\}\}/g,(_,key)=>parts[key]),{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store'}})
+ return new Response(template.replace(/\{\{(\w+)\}\}/g,(_,key)=>parts[key]??''),{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store'}})
 }
 export async function handle(req,bucket,assets,context={}){
  const response=await routeRequest(req,bucket,assets,context);
@@ -298,17 +383,21 @@ async function routeRequest(req,bucket,assets,context={}){
    return privateJson(await purgeExpired(bucket))
   }
  }
- if(req.method==='GET'&&(path==='/'||path==='/index.html'))return storefront(bucket,async path=>assets(path));
+ if(req.method==='GET'&&(path==='/'||path==='/index.html'))return storefront(bucket,async path=>assets(path),context.db);
  if(path==='/login'&&req.method==='GET')return assets('/login.html');
  if(req.method==='GET'&&path==='/api/catalog')return privateJson((await publicSnapshot(bucket)).catalog);
+ if(req.method==='POST'&&path==='/api/visit'){
+  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
+  return privateJson(await recordVisit(bucket,context.db))
+ }
  const adminRoute=['/admin','/manage','/admin/classic'].includes(path.replace(/\/$/,''));
  if(['/workspace.html','/classic.html'].includes(path))return reply('',404);
- const protectedRead=adminRoute||['/api/preview-queue','/api/users','/api/requests','/api/trash','/api/local-users','/api/history'].includes(path);
+ const protectedRead=adminRoute||['/api/preview-queue','/api/users','/api/requests','/api/trash','/api/local-users','/api/history','/api/analytics'].includes(path);
  const check=protectedRead||path==='/api/session'||(req.method==='POST'&&!['/api/inquiry','/api/login','/api/logout'].includes(path));
  const local=check?await localIdentity(req,bucket,context.googleOwner):null;
  const email=local?(local.email||'local:'+local.username):normalizeEmail(context.email),owner=normalizeEmail(context.owner);
  // The owner's identity and local roles are already verified for these read-only routes.
- const directRoleRead=req.method==='GET'&&(local||context.userId&&email&&email===owner)&&(adminRoute||['/api/session','/api/local-users'].includes(path));
+ const directRoleRead=req.method==='GET'&&(local||context.userId&&email&&email===owner)&&(adminRoute||['/api/session','/api/local-users','/api/analytics'].includes(path));
  const events=check&&!directRoleRead&&(local||context.userId)&&email?await readEvents(bucket):[];
  const users=memberships(events,owner),role=local?local.role:context.userId&&email?users.get(email):null;
  const allowed=role==='owner'||role==='admin';
@@ -319,6 +408,7 @@ async function routeRequest(req,bucket,assets,context={}){
   if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
   return privateJson(await purgeExpired(bucket))
  }
+ if(req.method==='GET'&&path==='/api/analytics')return privateJson(await readVisitStats(bucket,context.db));
  if(req.method==='GET'&&path==='/api/local-users')return privateJson((await readEvents(bucket,'accounts/')).map(({username,role})=>({username,role})));
  if(req.method==='GET'&&path==='/api/trash'){
   const trash=new Map();records(events,trash);return privateJson([...trash.values()].filter(t=>Date.now()<t.expires).map(({snapshot,...item})=>item).reverse())
@@ -342,9 +432,9 @@ async function routeRequest(req,bucket,assets,context={}){
  if(req.method!=='POST'||!['/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/mobile-display','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
  const contentType=req.headers.get('Content-Type')||'';
- const multipart=contentType.startsWith('multipart/form-data')&&['/api/photo-preview','/api/product','/api/photo','/api/section-photo','/api/section-content','/api/slide','/api/edit'].includes(path);
+ const multipart=contentType.startsWith('multipart/form-data')&&['/api/photo-preview','/api/hero','/api/product','/api/photo','/api/section-photo','/api/section-content','/api/slide','/api/edit'].includes(path);
  if(!multipart&&!contentType.startsWith('application/json'))return reply('',415);
- const limit=multipart?maxImageBytes+maxPreviewBytes+65536:path==='/api/inquiry'?12000:['/api/login','/api/logout'].includes(path)?4096:2850000;
+ const limit=multipart?(path==='/api/section-content'?maxImageBytes*2:maxImageBytes)+maxPreviewBytes+65536:path==='/api/inquiry'?12000:['/api/login','/api/logout'].includes(path)?4096:2850000;
  const tooLarge=()=>reply('รูปภาพต้องมีขนาดไม่เกิน 20 MB ต่อรูป',413);
  if(Number(req.headers.get('Content-Length'))>limit)return tooLarge();
  const stream=req.body?.getReader();if(!stream)return reply('',400);
@@ -355,9 +445,13 @@ async function routeRequest(req,bucket,assets,context={}){
   const blob=new Blob(chunks,{type:contentType});chunks.length=0;
   if(multipart){
    const form=await new Response(blob,{headers:{'Content-Type':contentType}}).formData();
-   const image=form.get('image');if(!(image instanceof Blob))return reply('กรุณาเลือกรูป',400);
-   if(image.size>maxImageBytes)return tooLarge();
-   data=JSON.parse(form.get('metadata'));data.image=image;
+   const image=form.get('image'),textQrImage=form.get('textQrImage');
+   if(!(image instanceof Blob)&&!(textQrImage instanceof Blob))return reply('กรุณาเลือกรูป',400);
+   if(image instanceof Blob&&image.size>maxImageBytes)return tooLarge();
+   if(textQrImage instanceof Blob&&textQrImage.size>maxImageBytes)return tooLarge();
+   data=JSON.parse(form.get('metadata'));
+   if(image instanceof Blob)data.image=image;
+   if(textQrImage instanceof Blob)data.textQrImage=textQrImage;
    const small=form.get('preview');if(small instanceof Blob){if(small.size>maxPreviewBytes)return tooLarge();preview=await decodeImage(small);if(preview?.type!=='webp')return reply('รูปตัวอย่างไม่ถูกต้อง',400)}
   }else data=JSON.parse(await blob.text())
  }catch{return reply('ข้อมูลไม่ถูกต้อง',400)}
@@ -387,8 +481,8 @@ async function routeRequest(req,bucket,assets,context={}){
  let description=name;
  if(data.detail!==undefined&&(typeof data.detail!=='string'||data.detail.length>1200))return reply('คำอธิบายยาวเกินกำหนด',400);
  const detail=data.detail?.trim()||'';
- const validScale=value=>Number.isInteger(value)&&value>=50&&value<=200;
- const validMobileScale=value=>Number.isInteger(value)&&value>=40&&value<=200;
+ const validScale=value=>Number.isInteger(value)&&value>=40&&value<=300;
+ const validMobileScale=value=>Number.isInteger(value)&&value>=30&&value<=300;
  if(kind==='photo-detail'){
   const section=catalog.sections.find(s=>s.id===data.id),image=section?.images.find(i=>i.src===data.image);
   if(!image)return reply('ไม่พบรูปในหมวดนี้',404);
@@ -405,22 +499,22 @@ async function routeRequest(req,bucket,assets,context={}){
  }else if(kind==='mobile-display'){
   const keys=['eyebrow','title','description','button'];
   const sizes=data.sizes===null?null:(data.sizes&&!keys.some(k=>!validMobileScale(data.sizes[k]))?Object.fromEntries(keys.map(k=>[k,data.sizes[k]])):undefined);
-  if(sizes===undefined)return reply('เลือกขนาดตัวอักษรบนมือถือระหว่าง 40 ถึง 200%',400);
+  if(sizes===undefined)return reply('เลือกขนาดตัวอักษรบนมือถือระหว่าง 30 ถึง 300%',400);
   const slideHome=data.slideHome===null||data.slideHome===undefined?null:(validScale(data.slideHome)?data.slideHome:undefined);
-  if(slideHome===undefined)return reply('เลือกขนาดรูปสไลด์บนมือถือระหว่าง 50 ถึง 200%',400);
+  if(slideHome===undefined)return reply('เลือกขนาดรูปสไลด์บนมือถือระหว่าง 40 ถึง 300%',400);
   const columns=data.columns===1||data.columns===2?data.columns:undefined;
   if(columns===undefined)return reply('เลือกจำนวนคอลัมน์บนมือถือ 1 หรือ 2 คอลัมน์',400);
   const navSingleLine=data.navSingleLine===undefined?false:(typeof data.navSingleLine==='boolean'?data.navSingleLine:undefined);
   if(navSingleLine===undefined)return reply('ตรวจสอบรูปแบบแถบเมนูบนมือถือ',400);
   const navInlineBrand=data.navInlineBrand===undefined?false:(typeof data.navInlineBrand==='boolean'?data.navInlineBrand:undefined);
   if(navInlineBrand===undefined)return reply('ตรวจสอบตำแหน่งแถบเมนูบนมือถือ',400);
-  const navFontSize=data.navFontSize===undefined?100:(Number.isInteger(data.navFontSize)&&data.navFontSize>=60&&data.navFontSize<=130?data.navFontSize:undefined);
-  if(navFontSize===undefined)return reply('เลือกขนาดตัวอักษรเมนูบนมือถือระหว่าง 60 ถึง 130%',400);
-  const brandFontSize=data.brandFontSize===undefined?100:(Number.isInteger(data.brandFontSize)&&data.brandFontSize>=60&&data.brandFontSize<=150?data.brandFontSize:undefined);
-  if(brandFontSize===undefined)return reply('เลือกขนาดชื่อแบรนด์บนมือถือระหว่าง 60 ถึง 150%',400);
+  const navFontSize=data.navFontSize===undefined?100:(Number.isInteger(data.navFontSize)&&data.navFontSize>=50&&data.navFontSize<=200?data.navFontSize:undefined);
+  if(navFontSize===undefined)return reply('เลือกขนาดตัวอักษรเมนูบนมือถือระหว่าง 50 ถึง 200%',400);
+  const brandFontSize=data.brandFontSize===undefined?100:(Number.isInteger(data.brandFontSize)&&data.brandFontSize>=50&&data.brandFontSize<=250?data.brandFontSize:undefined);
+  if(brandFontSize===undefined)return reply('เลือกขนาดชื่อแบรนด์บนมือถือระหว่าง 50 ถึง 250%',400);
   row={kind,mobile:{sizes,slideHome,columns,navSingleLine,navInlineBrand,navFontSize,brandFontSize}};description='การแสดงผลบนมือถือ'
  }else if(kind==='slide-sizes'){
-  if(!validScale(data.home)||!validScale(data.galleries))return reply('เลือกขนาดระหว่าง 50 ถึง 200%',400);
+  if(!validScale(data.home)||!validScale(data.galleries))return reply('เลือกขนาดระหว่าง 40 ถึง 300%',400);
   row={kind,sizes:{home:data.home,galleries:data.galleries}};description='ขนาดรูปสไลด์'
  }else if(kind==='footer'){
   if(typeof data.name!=='string'||data.name.length>120||typeof data.description!=='string'||data.description.length>1200)return reply('ตรวจสอบข้อความส่วนท้ายเว็บไซต์',400);
@@ -429,10 +523,21 @@ async function routeRequest(req,bucket,assets,context={}){
   const limits={eyebrow:100,title:160,description:1200,button:80};
   if(Object.entries(limits).some(([key,max])=>typeof data[key]!=='string'||data[key].length>max))return reply('ตรวจสอบความยาวข้อความ',400);
   if(data.brand!==undefined&&(typeof data.brand!=='string'||data.brand.length>100))return reply('ตรวจสอบชื่อแบรนด์',400);
-  row={kind,hero:{...Object.fromEntries(Object.keys(limits).map(key=>[key,data[key].trim()])),...(data.brand!==undefined?{brand:data.brand.trim()}:{})}};description='ข้อความหน้าแรก'
+  let logo=data.removeLogo?'':(catalog.hero?.logo||'');
+  if(data.image){
+   const img=await decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูปโลโก้แบบ JPG, PNG หรือ WebP',400);
+   const key='media/'+crypto.randomUUID()+'.'+img.type;
+   await saveImage(key,img);
+   logo='/'+key
+  }
+  row={kind,hero:{...Object.fromEntries(Object.keys(limits).map(key=>[key,data[key].trim()])),...(data.brand!==undefined?{brand:data.brand.trim()}:{}),logo}};description='ข้อความหน้าแรก'
   if(data.sizes!==undefined){
-   if(!data.sizes||Object.keys(limits).some(k=>!validScale(data.sizes[k])))return reply('เลือกขนาดระหว่าง 50 ถึง 200%',400);
+   if(!data.sizes||Object.keys(limits).some(k=>!validScale(data.sizes[k])))return reply('เลือกขนาดระหว่าง 40 ถึง 300%',400);
    row.hero.sizes=Object.fromEntries(Object.keys(limits).map(k=>[k,data.sizes[k]]))
+  }
+  if(data.weights!==undefined){
+   if(!data.weights||Object.keys(limits).some(k=>!['normal','bold'].includes(data.weights[k])))return reply('เลือกความหนาตัวอักษรให้ถูกต้อง',400);
+   row.hero.weights=Object.fromEntries(Object.keys(limits).map(k=>[k,data.weights[k]]))
   }
  }else if(kind==='collection'){
   const fields=['eyebrow','title','allLabel'];
@@ -468,8 +573,9 @@ async function routeRequest(req,bucket,assets,context={}){
   if(!['text','gallery','both','motion'].includes(data.layout)||typeof data.text!=='string'||data.text.length>8000)return reply('ตรวจสอบข้อความและรูปแบบ',400);
   if(data.name!==undefined&&(!name||name.length>80))return reply('ตรวจสอบชื่อเมนู',400);
   if(name&&catalog.sections.some(s=>s.id!==section.id&&s.name===name&&(s.parentId||'')===(section.parentId||'')))return reply('มีเมนูนี้แล้ว',409);
+  if(data.textWeight!==undefined&&!['normal','bold'].includes(data.textWeight))return reply('เลือกความหนาข้อความให้ถูกต้อง',400);
   let extras;
-  if(data.extras!==undefined||data.image||data.removeLineQr){
+  if(data.extras!==undefined||data.image||data.textQrImage||data.removeLineQr||data.removeTextQr){
    const raw=data.extras&&typeof data.extras==='object'?data.extras:{};
    const rawMap=typeof raw.mapUrl==='string'?raw.mapUrl.trim():(section.extras?.mapUrl||'');
    let mapUrl='';
@@ -501,8 +607,9 @@ async function routeRequest(req,bucket,assets,context={}){
    const mapTitle=typeof raw.mapTitle==='string'?raw.mapTitle.trim():(section.extras?.mapTitle||'');
    const lineId=typeof raw.lineId==='string'?raw.lineId.trim():(section.extras?.lineId||'');
    const lineLabel=typeof raw.lineLabel==='string'?raw.lineLabel.trim():(section.extras?.lineLabel||'');
+   const textQrLabel=typeof raw.textQrLabel==='string'?raw.textQrLabel.trim():(section.extras?.textQrLabel||'');
    let lineUrl=typeof raw.lineUrl==='string'?raw.lineUrl.trim():(section.extras?.lineUrl||'');
-   if(mapTitle.length>120||lineId.length>80||lineLabel.length>120||lineUrl.length>300)return reply('ข้อความแผนที่หรือ LINE ยาวเกินไป',400);
+   if(mapTitle.length>120||lineId.length>80||lineLabel.length>120||textQrLabel.length>120||lineUrl.length>300)return reply('ข้อความแผนที่หรือ LINE ยาวเกินไป',400);
    if(lineUrl){
     let parsed;try{parsed=new URL(lineUrl)}catch{return reply('ลิงก์ LINE ไม่ถูกต้อง',400)}
     if(parsed.protocol!=='https:'||!/^(?:line\.me|lin\.ee|page\.line\.me|liff\.line\.me)$/.test(parsed.hostname.toLowerCase()))return reply('กรุณาใช้ลิงก์ที่ขึ้นต้นด้วย https://line.me/ หรือ https://lin.ee/',400);
@@ -512,14 +619,21 @@ async function routeRequest(req,bucket,assets,context={}){
    const layout=['side','side-reverse','stacked','center'].includes(raw.layout)?raw.layout:(section.extras?.layout||'side');
    let lineQr=data.removeLineQr?'':(section.extras?.lineQr||'');
    if(data.image){
-    const img=await decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูป QR Code แบบ JPG, PNG หรือ WebP',400);
+    const img=await decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูปภาพแบบ JPG, PNG หรือ WebP',400);
     const key='media/'+crypto.randomUUID()+'.'+img.type;
     await saveImage(key,img);
     lineQr='/'+key
    }
-   extras=(mapUrl||lineQr||lineId||lineUrl)?{mapUrl,mapTitle,lineQr,lineId,lineUrl,lineLabel,position,layout}:null
+   let textQr=data.removeTextQr?'':(section.extras?.textQr||'');
+   if(data.textQrImage){
+    const img=await decodeImage(data.textQrImage);if(!img)return reply('กรุณาเลือกรูป LINE QR Code แบบ JPG, PNG หรือ WebP',400);
+    const key='media/'+crypto.randomUUID()+'.'+img.type;
+    await saveImage(key,img);
+    textQr='/'+key
+   }
+   extras=(mapUrl||lineQr||textQr||lineId||lineUrl)?{mapUrl,mapTitle,lineQr,textQr,textQrLabel,lineId,lineUrl,lineLabel,position,layout}:null
   }
-  row={kind,id:section.id,name:name||section.name,layout:data.layout,text:data.text,...(extras!==undefined?{extras}:{})};description=section.name
+  row={kind,id:section.id,name:name||section.name,layout:data.layout,text:data.text,...(data.textWeight?{textWeight:data.textWeight}:{}),...(extras!==undefined?{extras}:{})};description=section.name
  }else if(kind==='section'){
   if(!name||name.length>80)return reply('กรุณาระบุชื่อเมนูไม่เกิน 80 ตัวอักษร',400);
   const parentId=data.parentId||'';

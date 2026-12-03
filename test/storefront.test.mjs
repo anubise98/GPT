@@ -122,7 +122,7 @@ test('mobile display settings validate ranges, persist, and render responsive he
   assert.equal((await post({sizes: {eyebrow: 10, title: 75, description: 95, button: 100}, slideHome: 90, columns: 2})).status, 400);
   assert.equal((await post({sizes: {eyebrow: 90, title: 75, description: 95, button: 100}, slideHome: 90, columns: 3})).status, 400);
   assert.equal((await post({sizes: {eyebrow: 90, title: 75, description: 95, button: 100}, slideHome: 90, columns: 2, navFontSize: 40})).status, 400);
-  assert.equal((await post({sizes: {eyebrow: 90, title: 75, description: 95, button: 100}, slideHome: 90, columns: 2, brandFontSize: 200})).status, 400);
+  assert.equal((await post({sizes: {eyebrow: 90, title: 75, description: 95, button: 100}, slideHome: 90, columns: 2, brandFontSize: 300})).status, 400);
 
   const saved = await post({sizes: {eyebrow: 110, title: 72, description: 95, button: 100}, slideHome: 85, columns: 1, navSingleLine: true, navInlineBrand: true, navFontSize: 75, brandFontSize: 80});
   assert.equal(saved.status, 201);
@@ -218,10 +218,96 @@ test('section content validates and persists Google Maps embeds and LINE Officia
     mapUrl: 'https://www.google.com/maps/embed?pb=!1m18&q=test',
     mapTitle: 'แผนที่ร้าน',
     lineQr: '',
+    textQr: '',
+    textQrLabel: '',
     lineId: '@shirtuniform',
     lineUrl: 'https://lin.ee/shirtuniform',
     lineLabel: 'แอดไลน์ร้าน',
     position: 'top',
     layout: 'side-reverse',
   });
+});
+
+test('hero supports bold/normal weights, expanded font sizes, and brand logo/favicon upload', async () => {
+  const objects = new Map();
+  const bucket = {
+    list: async ({prefix}) => ({objects: [...objects.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key}))}),
+    get: async key => objects.get(key) || null,
+    put: async (key, data) => { objects.set(key, {body: data, json: async () => JSON.parse(data)}); },
+  };
+  const owner = {userId: 'owner-1', email: 'owner@example.com', owner: 'owner@example.com'};
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+  const form = new FormData();
+  form.append('metadata', JSON.stringify({
+    brand: 'ตัดเสื้อเชิ้ต',
+    eyebrow: 'UNIFORM',
+    title: 'เสื้อเชิ้ต',
+    description: 'สั่งตัดครบวงจร',
+    button: 'ดูผลงาน',
+    sizes: {eyebrow: 120, title: 260, description: 140, button: 110},
+    weights: {eyebrow: 'bold', title: 'bold', description: 'normal', button: 'bold'},
+  }));
+  form.append('image', new Blob([png], {type: 'image/png'}), 'logo.png');
+
+  const saved = await handle(new Request('https://store.example/api/hero', {
+    method: 'POST',
+    headers: {Origin: 'https://store.example'},
+    body: form,
+  }), bucket, asset, owner);
+  assert.equal(saved.status, 201);
+
+  const catalog = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  assert.equal(catalog.hero.brand, 'ตัดเสื้อเชิ้ต');
+  assert.match(catalog.hero.logo, /^\/media\/.+\.png$/);
+  assert.equal(catalog.hero.sizes.title, 260);
+  assert.equal(catalog.hero.weights.title, 'bold');
+
+  const html = await (await handle(new Request('https://store.example/'), bucket, async p => new Response(p === '/index.html' ? '{{favicon}}{{brandLogo}}{{hero}}{{visitorCount}}' : p))).text();
+  assert.match(html, /rel="icon" href="\/media\/.+\.png"/);
+  assert.match(html, /class="brand-logo" src="\/media\/.+\.png"/);
+  assert.match(html, /--fs-desktop:260%;--fs-mobile:260%;--fw:700/);
+  assert.match(html, /81,500/);
+});
+
+test('visitor counter starts at 81,500 and admin analytics returns daily/weekly/monthly/yearly comparisons', async () => {
+  const objects = new Map();
+  const bucket = {
+    list: async ({prefix}) => ({objects: [...objects.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key}))}),
+    get: async key => objects.get(key) || null,
+    put: async (key, data) => { objects.set(key, {body: data, json: async () => JSON.parse(data)}); },
+  };
+  const owner = {userId: 'owner-1', email: 'owner@example.com', owner: 'owner@example.com'};
+
+  const guestAnalytics = await handle(new Request('https://store.example/api/analytics'), bucket, asset, {});
+  assert.equal(guestAnalytics.status, 401);
+
+  const visit1 = await handle(new Request('https://store.example/api/visit', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: 'https://store.example'},
+    body: '{}',
+  }), bucket, asset);
+  assert.equal(visit1.status, 200);
+  assert.equal((await visit1.json()).total, 81501);
+
+  const visit2 = await handle(new Request('https://store.example/api/visit', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: 'https://store.example'},
+    body: '{}',
+  }), bucket, asset);
+  assert.equal((await visit2.json()).total, 81502);
+
+  const statsRes = await handle(new Request('https://store.example/api/analytics'), bucket, asset, owner);
+  assert.equal(statsRes.status, 200);
+  const stats = await statsRes.json();
+  assert.equal(stats.base, 81500);
+  assert.equal(stats.recordedTotal, 2);
+  assert.equal(stats.total, 81502);
+  assert.equal(stats.compare.daily.current, 2);
+  assert.equal(stats.compare.weekly.current, 2);
+  assert.equal(stats.compare.monthly.current, 2);
+  assert.equal(stats.compare.yearly.current, 2);
+  assert.equal(stats.series.daily.length, 14);
+  assert.equal(stats.series.weekly.length, 8);
+  assert.equal(stats.series.monthly.length, 12);
+  assert.ok(stats.series.yearly.length >= 2);
 });
