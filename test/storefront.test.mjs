@@ -343,3 +343,30 @@ test('slide reordering persists order and rejects mismatched slide IDs', async (
   const updated = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
   assert.deepEqual(updated.slides.map(s => s.id), ['sl-3', 'sl-1', 'sl-2']);
 });
+
+test('theme settings validate Thai fonts and hex colors, persist, and render SSR variables', async () => {
+  const objects = new Map();
+  const bucket = {
+    list: async ({prefix}) => ({objects: [...objects.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key}))}),
+    get: async key => objects.get(key) || null,
+    put: async (key, data) => { objects.set(key, {body: data, json: async () => JSON.parse(data)}); },
+  };
+  const owner = {userId: 'owner-1', email: 'owner@example.com', owner: 'owner@example.com'};
+  const postTheme = body => handle(new Request('https://store.example/api/theme', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: 'https://store.example'},
+    body: JSON.stringify(body),
+  }), bucket, asset, owner);
+
+  const valid = {preset: 'navy', font: 'Prompt', bg: '#f6f8fb', heroBg: '#e3eaf4', heroEnd: '#d2deee', surface: '#ffffff', primary: '#17345c', primaryInk: '#ffffff', ink: '#10243e', border: '#c5d2e3'};
+  assert.equal((await postTheme({...valid, font: 'EvilFont'})).status, 400);
+  assert.equal((await postTheme({...valid, bg: 'red'})).status, 400);
+  assert.equal((await postTheme(valid)).status, 201);
+
+  const catalog = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  assert.deepEqual(catalog.theme, valid);
+
+  const html = await (await handle(new Request('https://store.example/'), bucket, async p => new Response(p === '/index.html' ? '{{fontUrl}}{{themeStyle}}' : p))).text();
+  assert.match(html, /family=Prompt:wght@400;500;600;700/);
+  assert.match(html, /--bg:#f6f8fb;--hero-bg:#e3eaf4/);
+});

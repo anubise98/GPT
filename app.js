@@ -66,8 +66,50 @@ async function trackVisit(){
   }
  }catch{}
 }
+const thaiFonts=[
+ ['IBM Plex Sans Thai','IBM Plex Sans Thai · ทันสมัย เรียบหรู อ่านง่าย (ค่าเริ่มต้น)'],
+ ['Prompt','Prompt · โมเดิร์น กึ่งทางการ สะอาดตา'],
+ ['Kanit','Kanit · คมชัด ทรงพลัง โดดเด่น'],
+ ['Noto Sans Thai','Noto Sans Thai · มาตรฐาน Google อ่านสบายตา'],
+ ['Sarabun','Sarabun · ทางการ สุภาพ สไตล์องค์กร'],
+ ['Mitr','Mitr · โค้งมน นุ่มนวล เป็นกันเอง'],
+ ['Anuphan','Anuphan · มินิมอล ร่วมสมัย สไตล์แฟชั่น'],
+ ['Chakra Petch','Chakra Petch · เท่ คม ทรงเหลี่ยม สไตล์สปอร์ต']
+];
+const themePresets=[
+ {id:'sage',name:'สตูดิโอเขียวหม่น (ค่าเริ่มต้น)',bg:'#fafaf6',heroBg:'#e6ebdf',heroEnd:'#d6e0d9',surface:'#ffffff',primary:'#163444',primaryInk:'#ffffff',ink:'#152e3b',border:'#cbd1cb'},
+ {id:'navy',name:'กรมท่าองค์กร (Corporate Navy)',bg:'#f6f8fb',heroBg:'#e3eaf4',heroEnd:'#d2deee',surface:'#ffffff',primary:'#17345c',primaryInk:'#ffffff',ink:'#10243e',border:'#c5d2e3'},
+ {id:'sand',name:'ครีมอบอุ่น (Warm Linen)',bg:'#fbf8f3',heroBg:'#efe6d8',heroEnd:'#e4d6c2',surface:'#ffffff',primary:'#4a3525',primaryInk:'#ffffff',ink:'#2c2017',border:'#d9ccb9'},
+ {id:'slate',name:'เทาโมเดิร์น (Minimal Slate)',bg:'#f8f9fa',heroBg:'#e9edf0',heroEnd:'#dce2e7',surface:'#ffffff',primary:'#1f2933',primaryInk:'#ffffff',ink:'#141b22',border:'#cfd7de'},
+ {id:'emerald',name:'เขียวมรกตหรู (Royal Emerald)',bg:'#f5faf7',heroBg:'#dff0e6',heroEnd:'#cbe3d5',surface:'#ffffff',primary:'#114b37',primaryInk:'#ffffff',ink:'#0f3326',border:'#bdd6c8'},
+ {id:'burgundy',name:'ไวน์แดงพรีเมียม (Burgundy)',bg:'#fbf7f7',heroBg:'#f3e4e6',heroEnd:'#e7d1d4',surface:'#ffffff',primary:'#6b1d2f',primaryInk:'#ffffff',ink:'#35141c',border:'#dec6ca'},
+ {id:'ocean',name:'ฟ้าครามสดใส (Ocean Teal)',bg:'#f4fafa',heroBg:'#ddf0f2',heroEnd:'#c9e4e8',surface:'#ffffff',primary:'#0f525c',primaryInk:'#ffffff',ink:'#103238',border:'#bed8dc'},
+ {id:'dark',name:'โหมดมืดพรีเมียม (Midnight)',bg:'#111820',heroBg:'#1a2430',heroEnd:'#141c26',surface:'#1e2936',primary:'#d4a853',primaryInk:'#111820',ink:'#f1f5f9',border:'#334155'}
+];
+function loadGoogleFont(fontName){
+ if(!fontName)return;
+ const href='https://fonts.googleapis.com/css2?family='+encodeURIComponent(fontName).replace(/%20/g,'+')+':wght@400;500;600;700&display=swap';
+ let link=$('storeFont')||$('dynamicThemeFont');
+ if(!link){link=el('link');link.id='dynamicThemeFont';link.rel='stylesheet';document.head.append(link)}
+ if(link.href!==href){link.media='all';link.href=href}
+}
+function applyTheme(t){
+ const theme={...themePresets[0],...(t||{})};
+ loadGoogleFont(theme.font);
+ const root=document.documentElement.style;
+ root.setProperty('--font-sans','"'+theme.font+'",system-ui,-apple-system,sans-serif');
+ root.setProperty('--bg',theme.bg);
+ root.setProperty('--hero-bg',theme.heroBg);
+ root.setProperty('--hero-end',theme.heroEnd);
+ root.setProperty('--surface',theme.surface);
+ root.setProperty('--primary',theme.primary);
+ root.setProperty('--primary-ink',theme.primaryInk||'#ffffff');
+ root.setProperty('--ink',theme.ink);
+ root.setProperty('--border',theme.border);
+}
 async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';syncFavicon(data.hero.logo);if(workspace){renderBrandNode($('adminBrand'),brandName())}else{render();renderHero();renderSections();trackVisit()}}
 function render(){
+ applyTheme(data.theme);
  const brand=brandName(),brandEl=document.querySelector('header .brand');if(brandEl)renderBrandNode(brandEl,brand);
  syncFavicon(data.hero.logo);
  document.title=brand||data.hero.title||'หน้าร้าน';
@@ -920,10 +962,109 @@ function dashboardPanel(){
  }
  load().catch(err=>area.replaceChildren(el('p',err.message)))
 }
+function contrastInk(hex){
+ const n=parseInt(hex.slice(1),16);
+ const y=((n>>16)&255)*299+((n>>8)&255)*587+(n&255)*114;
+ return y>=150000?'#111820':'#ffffff'
+}
+function themePanel(){
+ const cur={...themePresets[0],...(data.theme||{})};
+ const form=el('form');form.className='panel';panel.append(form);
+ form.append(el('p','เปลี่ยนฟอนต์ภาษาไทยและธีมสีของเว็บไซต์ทั้งหมดพร้อมกัน ทั้งหน้าแรก เมนู แกลเลอรี และส่วนท้าย'));
+
+ const fontSel=field(form,'เลือกฟอนต์ภาษาไทยทั้งเว็บไซต์','',thaiFonts.map(f=>f[1]));
+ thaiFonts.forEach(([val],i)=>{fontSel.options[i].value=val});
+ fontSel.value=thaiFonts.some(f=>f[0]===cur.font)?cur.font:'IBM Plex Sans Thai';
+
+ form.append(el('h3','เลือกธีมสีแนะนำ (8 ชุดสี)'));
+ const presetGrid=el('div');presetGrid.className='theme-presets';form.append(presetGrid);
+ let selectedPreset=cur.preset||'sage';
+ const presetBtns=new Map();
+
+ const colorGrid=el('div');colorGrid.className='theme-color-grid';form.append(el('h3','ปรับแต่งสีเพิ่มเติม (ถ้าต้องการ)'),colorGrid);
+ const colorInputs={};
+ for(const [key,label] of [['bg','สีพื้นหลังหลัก'],['heroBg','สีพื้นหลังเฮดเดอร์'],['heroEnd','สีไล่เฉดแถบสไลด์'],['surface','สีพื้นหลังการ์ด'],['primary','สีหลัก (ปุ่ม/ไฮไลต์)'],['ink','สีตัวอักษรหลัก'],['border','สีเส้นขอบ']]){
+  const wrap=el('label',label),row=el('div');row.className='theme-color-row';
+  const picker=el('input');picker.type='color';picker.value=cur[key]||themePresets[0][key];
+  const code=el('span',picker.value);
+  picker.oninput=()=>{selectedPreset='custom';code.textContent=picker.value;syncPreview()};
+  row.append(picker,code);wrap.append(row);colorGrid.append(wrap);
+  colorInputs[key]={picker,code}
+ }
+
+ const previewTitle=el('h3','ตัวอย่างหน้าเว็บจริง');
+ const previewBox=el('div');previewBox.className='theme-preview-box';
+ const pNav=el('div');pNav.className='theme-preview-nav';
+ const pBrand=el('strong');renderBrandNode(pBrand,brandName()||'Shirt-Uniform');
+ const pLinks=el('span','ผลงานของเรา · ผ้าตัดเสื้อ · ติดต่อสอบถาม');pLinks.style.fontSize='.88rem';
+ pNav.append(pBrand,pLinks);
+ const pHero=el('div');pHero.className='theme-preview-hero';
+ const pEyebrow=el('small',data.hero.eyebrow||'UNIFORM STUDIO');
+ const pH3=el('h3',data.hero.title||'เสื้อเชิ้ตทำงานสำหรับทีมคุณ');
+ const pDesc=el('p',data.hero.description||'ตัวอย่างการแสดงผลฟอนต์ภาษาไทยและสีธีมของหน้าเว็บทั้งหมด');
+ const pBtn=el('span',data.hero.button||'เลือกดูเสื้อเชิ้ต');pBtn.className='theme-preview-btn';
+ pHero.append(pEyebrow,pH3,pDesc,pBtn);
+ const pCards=el('div');pCards.className='theme-preview-cards';
+ for(const title of ['ผลงานของเรา','ผ้าตัดเสื้อ','ติดต่อสอบถาม']){
+  const c=el('div');c.className='theme-preview-card';
+  c.append(el('strong',title),el('div','ตัวอย่างข้อความเนื้อหาภาษาไทย'));
+  pCards.append(c)
+ }
+ previewBox.append(pNav,pHero,pCards);
+ form.append(previewTitle,previewBox);
+
+ function currentDraft(){
+  const p=themePresets.find(x=>x.id===selectedPreset);
+  const vals=Object.fromEntries(Object.entries(colorInputs).map(([k,o])=>[k,o.picker.value]));
+  return {preset:selectedPreset,font:fontSel.value,...vals,primaryInk:p?p.primaryInk:contrastInk(vals.primary)}
+ }
+ function syncPreview(){
+  const d=currentDraft();
+  loadGoogleFont(d.font);
+  for(const [id,b] of presetBtns)b.setAttribute('aria-pressed',String(id===selectedPreset));
+  previewBox.style.fontFamily='"'+d.font+'",system-ui,sans-serif';
+  previewBox.style.background=d.bg;previewBox.style.color=d.ink;
+  pNav.style.background=d.bg;pNav.style.borderColor=d.border;
+  pHero.style.background='linear-gradient(180deg,'+d.heroBg+','+d.heroEnd+')';
+  pBtn.style.background=d.primary;pBtn.style.color=d.primaryInk;
+  pCards.style.background=d.bg;
+  for(const c of pCards.children){c.style.background=d.surface;c.style.borderColor=d.border}
+ }
+ for(const p of themePresets){
+  const card=btn('',()=>{
+   selectedPreset=p.id;
+   for(const [k,o] of Object.entries(colorInputs)){o.picker.value=p[k];o.code.textContent=p[k]}
+   syncPreview()
+  });
+  card.className='theme-card';
+  const sw=el('div');sw.className='theme-swatches';
+  for(const c of [p.bg,p.heroBg,p.primary,p.ink]){const dot=el('i');dot.style.background=c;sw.append(dot)}
+  card.append(sw,el('strong',p.name));
+  presetBtns.set(p.id,card);presetGrid.append(card)
+ }
+ fontSel.onchange=syncPreview;
+ syncPreview();
+
+ const actionRow=el('div');actionRow.className='mobile-form-actions';
+ const save=el('button','บันทึกธีมและฟอนต์');
+ const reset=btn('คืนค่าธีมเริ่มต้น',()=>{
+  const def=themePresets[0];selectedPreset=def.id;fontSel.value='IBM Plex Sans Thai';
+  for(const [k,o] of Object.entries(colorInputs)){o.picker.value=def[k];o.code.textContent=def[k]}
+  syncPreview()
+ });
+ reset.className='secondary-btn';
+ actionRow.append(save,reset);form.append(actionRow);
+
+ form.onsubmit=async e=>{
+  e.preventDefault();save.disabled=true;
+  try{await mutate('theme',currentDraft(),'theme')}
+  catch(err){$('msg').textContent=err.message;save.disabled=false}
+ }
+}
 const adminGroups=[
  ['ภาพรวม',[['dashboard','สรุปยอดผู้เข้าชม']]],
  ['คลังรูปตามหมวด',[]],
- ['หน้าร้าน',[['hero','ข้อความหน้าแรก'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
+ ['หน้าร้าน',[['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
  ['ดูแลระบบ',[['users','ผู้ใช้งาน'],['trash','ถังขยะ'],['history','ประวัติการแก้ไข']]]
 ];
 function renderNavigation(){
@@ -955,7 +1096,7 @@ function admin(mode='menus'){
   openPanel(active.textContent);document.title=[active.textContent,brandName()].filter(Boolean).join(' · ');
   if(location.hash!=='#'+mode)history.replaceState(null,'','#'+mode)
   if(mode.startsWith('menu-')){selectedMenuId=mode.slice(5);return menuPanel(true)}
- }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['dashboard','สรุปยอดผู้เข้าชม'],['hero','ข้อความหน้าแรก'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='dashboard')return dashboardPanel();if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='desktop')return desktopPanel();if(mode==='mobile')return mobilePanel();if(mode==='menus')return menuPanel();if(['users','history','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
+ }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['dashboard','สรุปยอดผู้เข้าชม'],['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='dashboard')return dashboardPanel();if(mode==='theme')return themePanel();if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='desktop')return desktopPanel();if(mode==='mobile')return mobilePanel();if(mode==='menus')return menuPanel();if(['users','history','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
 if(mode==='category'){const name=field(f,'ชื่อหมวดหมู่','text');name.maxLength=80;payload=()=>({name:name.value})}
 if(mode==='product'){const name=field(f,'ชื่อรุ่นเสื้อ','text'),category=field(f,'หมวดหมู่','',data.categories),price=priceField(f),file=fileField(f);name.maxLength=80;payload=async()=>({name:name.value,category:category.value,price:price.value===''?null:price.valueAsNumber,image:await readFile(file)})}
 if(mode==='photo'){const item=field(f,'เพิ่มรูปให้สินค้า','',data.products.map(p=>p.name));const file=fileField(f);payload=async()=>({id:data.products[item.selectedIndex].id,image:await readFile(file)})}
@@ -1248,7 +1389,7 @@ function slidePanel(){
  };
 }
 const roles={owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม',remove:'ลบสิทธิ์'};
-const actions={'empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
+const actions={'empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',theme:'แก้ไขธีมและฟอนต์เว็บไซต์',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
 async function loadManagement(mode,area){
  const r=await fetch('/api/'+mode,{cache:'no-store'});if(!r.ok)throw Error(await r.text());const rows=await r.json();
  if(mode==='trash'){
