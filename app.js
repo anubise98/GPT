@@ -53,7 +53,17 @@ async function trackVisit(){
   if(!r.ok)return;
   const info=await r.json();
   const node=$('visitorCounter');
-  if(node&&Number.isFinite(info?.total))node.textContent='ผู้เข้าชมเว็บไซต์ทั้งหมด '+info.total.toLocaleString('en-US')+' ครั้ง'
+  if(node&&Number.isFinite(info?.total)){
+   const formatted=info.total.toLocaleString('en-US');
+   const num=node.querySelector('.vc-num');
+   if(num)num.textContent=formatted;
+   else{
+    const lbl=el('span','ผู้เข้าชมเว็บไซต์');lbl.className='vc-label';
+    const strong=el('strong',formatted);strong.className='vc-num';
+    const unit=el('span','ครั้ง');unit.className='vc-unit';
+    node.replaceChildren(lbl,strong,unit)
+   }
+  }
  }catch{}
 }
 async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';syncFavicon(data.hero.logo);if(workspace){renderBrandNode($('adminBrand'),brandName())}else{render();renderHero();renderSections();trackVisit()}}

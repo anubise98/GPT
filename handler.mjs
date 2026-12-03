@@ -349,7 +349,7 @@ async function storefront(bucket,assets,db){
  const parts={
   brand:escape(brand),brandLogo:logo?'<img class="brand-logo" src="'+logo+'" alt="">':'',
   favicon:logo?'<link id="siteFavicon" rel="icon" href="'+logo+'">':'<link id="siteFavicon" rel="icon" href="data:,">',
-  visitorCount:'ผู้เข้าชมเว็บไซต์ทั้งหมด '+totalViews.toLocaleString('en-US')+' ครั้ง',
+  visitorCount:'<span class="vc-label">ผู้เข้าชมเว็บไซต์</span><strong class="vc-num">'+totalViews.toLocaleString('en-US')+'</strong><span class="vc-unit">ครั้ง</span>',
   title:escape(brand||hero.title||'หน้าร้าน'),footerName:escape(footer.name),footerDescription:escape(footer.description),
   links:roots.map(item=>'<a href="'+anchor(item)+'">'+escape(item.name)+'</a>').join(''),
   hero:[['small','eyebrow'],['h1','title'],['p','description'],['a','button']].map(([tag,key])=>{
