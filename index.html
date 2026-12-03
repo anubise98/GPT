@@ -63,6 +63,9 @@ summary{cursor:pointer;padding:8px 0}.request-detail label{display:flex;align-it
 #menuLinks .top-submenu a:is(:hover,:focus-visible){background:#ecf2eb;color:#103f2d}
 @media(prefers-reduced-motion:no-preference){#menuLinks .top-submenu:not([hidden]){animation:nav-reveal .16s ease-out}@keyframes nav-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}}
 @media(max-width:760px){#menuLinks .top-submenu{box-sizing:border-box;min-width:0;max-height:55dvh}}
+.gallery-more{display:flex;justify-content:center;margin-top:24px}
+.gallery-more button{padding:11px 32px;border-radius:999px;background:transparent;color:#163444;border:1px solid #163444;font-weight:600;min-height:44px;transition:background .15s,color .15s}
+.gallery-more button:hover,.gallery-more button:focus-visible{background:#163444;color:#fff}
 </style><header><nav class="wrap"><a class="brand" href="/">{{brand}}</a><div class="links"><div id="menuLinks">{{links}}</div></div></nav></header>
 <main><section class="hero"><div class="copy">{{hero}}</div><figure class="arc-gallery" aria-label="ภาพตัวอย่างเสื้อเชิ้ต" tabindex="0"><div class="arc-track"></div></figure></section>
 <p id="loadStatus" role="status"></p><div id="sections"></div></main>
