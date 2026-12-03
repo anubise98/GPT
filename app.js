@@ -105,8 +105,20 @@ function renderSections(){
      const gallery=el('figure');gallery.className='arc-gallery collection-slider';gallery.tabIndex=0;container.append(gallery);
      return mountGallery(gallery,item.images.map(i=>({image:i.src,name:i.caption||item.name,detail:i.detail})),item.name)
     }else if(item.layout!=='text'){
+     const pageSize=12;
      const grid=el('div');grid.className='grid';container.append(grid);
-     for(const image of item.images){const figure=el('figure');const label=image.caption||item.name;const zoom=btn('',()=>showGalleryImage(image.src,label,image.detail,zoom.querySelector('img')));zoom.className='photo-zoom';zoom.append(photo(image.src,label));figure.append(zoom);if(image.caption)figure.append(el('figcaption',image.caption));grid.append(figure)}
+     let shown=0;
+     const moreWrap=el('div');moreWrap.className='gallery-more';
+     const moreBtn=btn('แสดงเพิ่มเติม',appendBatch);
+     moreWrap.append(moreBtn);
+     function appendBatch(){
+     const next=item.images.slice(shown,shown+pageSize);
+     for(const image of next){const figure=el('figure');const label=image.caption||item.name;const zoom=btn('',()=>showGalleryImage(image.src,label,image.detail,zoom.querySelector('img')));zoom.className='photo-zoom';zoom.append(photo(image.src,label));figure.append(zoom);if(image.caption)figure.append(el('figcaption',image.caption));grid.append(figure)}
+     shown+=next.length;
+     f(shown>=item.images.length)moreWrap.remove();
+     }
+     appendBatch();
+     if(shown<item.images.length)container.append(moreWrap);
     }
    return ()=>{}
   }
