@@ -436,3 +436,21 @@ test('dropdown items highlight with theme primary on hover and admin shows live 
   const ws = await readFile(new URL('../workspace.html', import.meta.url), 'utf8');
   assert.match(ws, /\.fp-title\{[^}]*var\(--sec-title-scale,1\)/);
 });
+
+test('local accounts record createdAt/updatedAt; storefront SSR tracks visits; admin shows user table', async () => {
+  const { writeAccount } = await import('../accounts.mjs');
+  const store = new Map();
+  const bucket = { get: async k => store.has(k) ? { json: async () => JSON.parse(store.get(k)) } : null, put: async (k, v) => { store.set(k, v); return {}; } };
+  assert.equal(await writeAccount(bucket, { create: true, username: 'staff1', password: 'x'.repeat(12), role: 'viewer' }), '');
+  const first = JSON.parse(store.get('accounts/staff1'));
+  assert.ok(first.createdAt > 0 && first.updatedAt > 0);
+  await new Promise(r => setTimeout(r, 5));
+  assert.equal(await writeAccount(bucket, { username: 'staff1', role: 'admin' }), '');
+  const second = JSON.parse(store.get('accounts/staff1'));
+  assert.equal(second.createdAt, first.createdAt);
+  assert.ok(second.updatedAt > first.updatedAt);
+  const { readFile } = await import('node:fs/promises');
+  const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /renderSections\(\);trackVisit\(\)\}else await refresh\(\)/);
+  assert.match(app, /user-table/);
+});

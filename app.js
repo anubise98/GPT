@@ -1735,18 +1735,36 @@ async function loadManagement(mode,area){
   for(const entry of rows){const card=el('article');card.append(el('strong',actions[entry.action]||entry.action),el('div',entry.target),el('div',entry.actor+' · '+new Date(entry.time).toLocaleString('th-TH')),el('div','IP '+(entry.ip||'ระบบไม่ได้รับข้อมูล')));area.append(card,el('hr'))}return
  }
  const lr=await fetch('/api/local-users');if(!lr.ok)throw Error(await lr.text());const locals=await lr.json();
+ const fmtDate=t=>t?new Date(t).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'}):'—';
+ const roleName={owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม'};
+ const allUsers=[...rows.map(u=>({name:u.email,type:'Google',role:'owner'})),...locals.map(u=>({name:u.username,type:'บัญชีร้าน',role:u.role,createdAt:u.createdAt,updatedAt:u.updatedAt,local:u}))];
+ const counts={owner:0,admin:0,viewer:0};for(const u of allUsers)counts[u.role]=(counts[u.role]||0)+1;
+ const summary=el('div');summary.className='dash-grid';
+ for(const [label,num] of [['ผู้ใช้งานทั้งหมด',allUsers.length],['เจ้าของร้าน',counts.owner],['แอดมิน',counts.admin],['ผู้ชม',counts.viewer]]){const c=el('div');c.className='dash-card';c.append(el('h3',label));const n=el('div',num.toLocaleString('en-US')+' คน');n.className='dash-num';c.append(n);summary.append(c)}
+ area.append(el('h3','รายชื่อผู้ใช้งานในระบบ'),summary);
+ const tableWrap=el('div');tableWrap.className='user-table-wrap';
+ const table=el('table');table.className='dash-table user-table';
+ const thead=el('thead'),hr=el('tr');for(const h of ['#','ชื่อผู้ใช้ / อีเมล','ประเภทบัญชี','สิทธิ์','วันที่สร้าง','แก้ไขล่าสุด',''])hr.append(el('th',h));thead.append(hr);
+ const tbody=el('tbody');
+ allUsers.forEach((u,i)=>{
+  const tr=el('tr');tr.append(el('td',String(i+1)),el('td',u.name),el('td',u.type));
+  const roleTd=el('td'),badge=el('span',roleName[u.role]||u.role);badge.className='role-badge role-'+u.role;roleTd.append(badge);tr.append(roleTd);
+  tr.append(el('td',u.type==='Google'?'—':fmtDate(u.createdAt)),el('td',u.type==='Google'?'—':fmtDate(u.updatedAt)));
+  const act=el('td');if(u.local)act.append(btn('แก้ไข',()=>{choose.selectedIndex=locals.indexOf(u.local)+1;choose.onchange();lf.scrollIntoView({behavior:'smooth',block:'start'});password.focus()}));tr.append(act);
+  tbody.append(tr)
+ });
+ if(!allUsers.length){const tr=el('tr'),td=el('td','ยังไม่มีผู้ใช้งานในระบบ');td.colSpan=7;tr.append(td);tbody.append(tr)}
+ table.append(thead,tbody);tableWrap.append(table);area.append(tableWrap,el('hr'));
  const lf=el('form');lf.className='panel';area.append(el('h3','บัญชีร้าน (Local)'),lf);
  const choose=field(lf,'บัญชี','',['สร้างบัญชีใหม่',...locals.map(a=>a.username)]),username=field(lf,'ชื่อผู้ใช้','text'),password=field(lf,'รหัสผ่าน (อย่างน้อย 12 ตัวอักษร)','password'),lrSelect=field(lf,'สิทธิ์','',['ผู้ชม','แอดมิน']);
  password.autocomplete='new-password';password.minLength=12;password.maxLength=128;username.maxLength=40;
  choose.onchange=()=>{const user=locals[choose.selectedIndex-1];username.value=user?.username||'';username.readOnly=!!user;password.value='';password.required=!user;password.placeholder=user?'เว้นว่างเพื่อใช้รหัสเดิม':'';lrSelect.selectedIndex=user?.role==='admin'?1:0};
  lf.append(el('button','บันทึกบัญชีร้าน'));lf.onsubmit=async e=>{e.preventDefault();try{await mutate('local-user',{create:choose.selectedIndex===0,username:username.value,password:password.value,role:lrSelect.selectedIndex?'admin':'viewer'},'users')}catch(err){$('msg').textContent=err.message}};
- area.append(el('hr'),el('h3','เจ้าของร้าน (Google)'));
- for(const user of rows)area.append(el('p',user.email+' · เจ้าของร้าน'));
  if(!rows.length)area.append(el('p','ยังไม่ได้กำหนดบัญชี Google เจ้าของร้าน'));
 }
 async function initialize(){
  if($('quote'))$('quote').onclick=()=>quote();
- if(!adminLayout){const initial=$('initialCatalog');if(initial){data=JSON.parse(initial.textContent);render();renderHero();renderSections()}else await refresh();return}
+ if(!adminLayout){const initial=$('initialCatalog');if(initial){data=JSON.parse(initial.textContent);render();renderHero();renderSections();trackVisit()}else await refresh();return}
  const [,session]=await Promise.all([refresh(),fetch('/api/session',{cache:'no-store'}).then(r=>r.json())]);
  isAdmin=session.admin===true;if(!isAdmin){location.replace('/login');return}
  if(session.local){const logout=btn('ออกจากบัญชีร้าน',async()=>{await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.assign('/')});(document.getElementById('accountActions')||$('manage').parentNode).append(logout)}

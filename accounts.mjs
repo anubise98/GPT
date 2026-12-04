@@ -29,7 +29,7 @@ export async function writeAccount(bucket,data){
  const pw=data.password;if((!prior||pw)&& (typeof pw!=='string'||pw.length<12||pw.length>128))return 'รหัสผ่านต้องมีความยาว 12–128 ตัวอักษร';
  const salt=pw?crypto.randomUUID():prior.salt;
  const hash=pw?await passwordHash(pw,salt):prior.hash;
- const result=await bucket.put(key,JSON.stringify({username,role:data.role,version:crypto.randomUUID(),salt,hash}),!prior?{onlyIf:{etagDoesNotMatch:'*'}}:undefined);
+ const result=await bucket.put(key,JSON.stringify({username,role:data.role,version:crypto.randomUUID(),salt,hash,createdAt:prior?.createdAt||(prior?null:Date.now()),updatedAt:Date.now()}),!prior?{onlyIf:{etagDoesNotMatch:'*'}}:undefined);
  if(result===null)return 'มีชื่อผู้ใช้นี้แล้ว';
  return ''
 }

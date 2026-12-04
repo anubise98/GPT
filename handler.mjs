@@ -431,7 +431,7 @@ async function routeRequest(req,bucket,assets,context={}){
   return privateJson(await purgeExpired(bucket))
  }
  if(req.method==='GET'&&path==='/api/analytics')return privateJson(await readVisitStats(bucket,context.db));
- if(req.method==='GET'&&path==='/api/local-users')return privateJson((await readEvents(bucket,'accounts/')).map(({username,role})=>({username,role})));
+ if(req.method==='GET'&&path==='/api/local-users')return privateJson((await readEvents(bucket,'accounts/')).map(({username,role,createdAt,updatedAt})=>({username,role,createdAt:createdAt||null,updatedAt:updatedAt||null})));
  if(req.method==='GET'&&path==='/api/trash'){
   const trash=new Map();records(events,trash);return privateJson([...trash.values()].filter(t=>Date.now()<t.expires).map(({snapshot,...item})=>item).reverse())
  }
