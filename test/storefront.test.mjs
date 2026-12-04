@@ -454,3 +454,27 @@ test('local accounts record createdAt/updatedAt; storefront SSR tracks visits; a
   assert.match(app, /renderSections\(\);trackVisit\(\)\}else await refresh\(\)/);
   assert.match(app, /user-table/);
 });
+
+test('security: anti-clickjacking/HSTS headers, visit dedupe per IP, inquiry rate limit', async () => {
+  const store = new Map();
+  const bucket = {
+    list: async () => ({ objects: [] }),
+    get: async k => store.has(k) ? { json: async () => JSON.parse(store.get(k)), text: async () => store.get(k) } : null,
+    put: async (k, v) => { store.set(k, typeof v === 'string' ? v : String(v)); return {}; },
+    delete: async k => { store.delete(k); }
+  };
+  const origin = 'https://store.example';
+  const post = (path, body) => handle(new Request(origin + path, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), bucket, asset, { ip: '203.0.113.7' });
+  const a = await (await post('/api/visit', {})).json();
+  const b = await (await post('/api/visit', {})).json();
+  assert.equal(a.total, 81501);
+  assert.equal(b.total, 81501);
+  assert.equal(b.deduped, true);
+  const body = { items: 'เสื้อ', org: 'ACME', contact: '0800000000', quantity: 10 };
+  for (let i = 0; i < 5; i++) assert.equal((await post('/api/inquiry', body)).status, 200);
+  assert.equal((await post('/api/inquiry', body)).status, 429);
+  const page = await handle(new Request(origin + '/'), bucket, async () => new Response('<html>{{visitorCount}}</html>'), {});
+  assert.equal(page.headers.get('X-Frame-Options'), 'DENY');
+  assert.match(page.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
+  assert.match(page.headers.get('Strict-Transport-Security'), /max-age=31536000/);
+});

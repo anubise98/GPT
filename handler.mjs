@@ -290,6 +290,16 @@ async function readTotalViews(bucket,db){
  const map=await readViewMap(bucket,null);
  return visitorBaseCount+Object.values(map).reduce((a,b)=>a+(Number(b)||0),0)
 }
+async function hitLimit(bucket,scope,ip,max,windowMs,now=Date.now()){
+ if(!ip||typeof bucket.get!=='function'||typeof bucket.put!=='function')return false;
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scope+'/'+ip))),v=>v.toString(16).padStart(2,'0')).join('');
+ const key='limits/'+hash;
+ let prior=null;try{const o=await bucket.get(key);prior=o?await o.json():null}catch{}
+ const active=prior&&prior.until>now;
+ if(active&&prior.count>=max)return true;
+ await bucket.put(key,JSON.stringify({count:active?prior.count+1:1,until:active?prior.until:now+windowMs}));
+ return false
+}
 async function recordVisit(bucket,db,now=Date.now()){
  const day=bangkokDay(now);
  if(db){
@@ -390,9 +400,11 @@ export async function handle(req,bucket,assets,context={}){
  headers.set('X-Content-Type-Options','nosniff');
  headers.set('Referrer-Policy','strict-origin-when-cross-origin');
  if(headers.get('Content-Type')?.includes('text/html')){
-  headers.set('Content-Security-Policy',"script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'");
-  headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()')
+  headers.set('Content-Security-Policy',"script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  headers.set('Permissions-Policy','camera=(), microphone=(), geolocation=()');
+  headers.set('X-Frame-Options','DENY')
  }
+ if(new URL(req.url).protocol==='https:')headers.set('Strict-Transport-Security','max-age=31536000; includeSubDomains')
  return new Response(response.body,{status:response.status,headers})
 }
 async function routeRequest(req,bucket,assets,context={}){
@@ -410,6 +422,7 @@ async function routeRequest(req,bucket,assets,context={}){
  if(req.method==='GET'&&path==='/api/catalog')return privateJson((await publicSnapshot(bucket)).catalog);
  if(req.method==='POST'&&path==='/api/visit'){
   if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
+  if(await hitLimit(bucket,'visit',context.ip,1,1800000))return privateJson({total:await readTotalViews(bucket,context.db),deduped:true});
   return privateJson(await recordVisit(bucket,context.db))
  }
  const adminRoute=['/admin','/manage','/admin/classic'].includes(path.replace(/\/$/,''));
@@ -491,6 +504,7 @@ async function routeRequest(req,bucket,assets,context={}){
   const clean=(key,max)=>typeof data[key]==='string'&&data[key].trim().length<=max?data[key].trim():'';
   const items=clean('items',1500),org=clean('org',160),contact=clean('contact',200),quantity=data.quantity;
   if(!items||!org||!contact||!Number.isSafeInteger(quantity)||quantity<1)return reply('กรุณากรอกรายการ จำนวน ชื่อองค์กร และช่องทางติดต่อให้ครบ',400);
+  if(await hitLimit(bucket,'inquiry',context.ip,5,600000))return reply('ส่งคำขอบ่อยเกินไป กรุณาลองใหม่ภายหลัง',429);
   const id=crypto.randomUUID(),time=new Date();
   await bucket.put('inquiries/'+time.getTime()+'-'+id,JSON.stringify({id,time:time.toISOString(),items,org,contact,quantity}));
   return privateJson({id})
