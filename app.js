@@ -58,10 +58,8 @@ async function trackVisit(){
    const num=node.querySelector('.vc-num');
    if(num)num.textContent=formatted;
    else{
-    const lbl=el('span','ผู้เข้าชมเว็บไซต์');lbl.className='vc-label';
-    const strong=el('strong',formatted);strong.className='vc-num';
-    const unit=el('span','ครั้ง');unit.className='vc-unit';
-    node.replaceChildren(lbl,strong,unit)
+    const strong=el('strong',formatted);strong.className='vc-num';strong.title='ยอดผู้เข้าชมเว็บไซต์';
+    node.replaceChildren(strong)
    }
   }
  }catch{}
@@ -238,7 +236,10 @@ function renderSections(){
 
  for(const entry of data.sections.filter(s=>!s.parentId)){
   const section=el('section');section.id=entry.anchor||'gallery-'+entry.id;section.className='wrap catalog portfolio';
-  sections.append(section);section.append(el('h2',entry.name));
+  sections.append(section);
+  const heading=el('h2',entry.name);
+  if(entry.titleSize&&entry.titleSize!==100)heading.style.setProperty('--sec-title-scale',String(entry.titleSize/100));
+  section.append(heading);
   const children=data.sections.filter(s=>s.parentId===entry.id);
   navLink(section.id,entry.name,children);
   function renderContent(item,container){
@@ -249,10 +250,10 @@ function renderSections(){
     const textLine=renderTextLineCard(item.extras);
     if(showText&&textLine){
      const wrap=el('div');wrap.className='section-text-with-qr';
-     const copy=el('p',item.text);copy.className='request-detail';if(item.textWeight==='bold')copy.dataset.weight='bold';
+     const copy=el('p',item.text);copy.className='request-detail';if(item.textWeight==='bold')copy.dataset.weight='bold';if(item.textSize&&item.textSize!==100)copy.style.fontSize=item.textSize+'%';
      wrap.append(copy,textLine);container.append(wrap)
     }else if(showText){
-     const copy=el('p',item.text);copy.className='request-detail';if(item.textWeight==='bold')copy.dataset.weight='bold';container.append(copy)
+     const copy=el('p',item.text);copy.className='request-detail';if(item.textWeight==='bold')copy.dataset.weight='bold';if(item.textSize&&item.textSize!==100)copy.style.fontSize=item.textSize+'%';container.append(copy)
     }else if(textLine){
      const wrap=el('div');wrap.className='section-text-with-qr qr-only';wrap.append(textLine);container.append(wrap)
     }
@@ -294,6 +295,7 @@ function renderSections(){
      if(location.hash!=='#'+key)history.pushState(null,'','#'+key);
      show(child)
     });
+    if(child.titleSize&&child.titleSize!==100)button.style.fontSize=child.titleSize+'%';
     button.id=key;buttons.set(child.id,button);filters.append(button);
     targets.set(key,focus=>{show(child);if(focus)button.focus({preventScroll:true});filters.scrollIntoView({block:'start'})})
    }
@@ -341,35 +343,86 @@ function renderMenuPreview(preview,entry){
   }
   const savedSrcs=item.images.map(i=>i.src);
   let draft=[...item.images];
+  const selectedSrcs=new Set();
+  let query='',compact=item.images.length>12,pageSize=24,page=0;
   const isDirty=()=>draft.some((img,idx)=>img.src!==savedSrcs[idx]);
-  const tools=el('div');tools.className='bulk-photo-actions';
-  const btnGroup=el('div');btnGroup.className='bulk-btn-group';
+
+  const toolbar=el('div');toolbar.className='photo-toolbar';
+  const leftGroup=el('div');leftGroup.className='photo-toolbar-group';
+  const rightGroup=el('div');rightGroup.className='photo-toolbar-group';
+
+  const countLabel=el('strong','ทั้งหมด '+item.images.length+' รูป');
+  const searchInput=el('input');searchInput.type='search';searchInput.className='photo-search';searchInput.placeholder='ค้นหาคำบรรยาย หรือ #ลำดับ…';
+  searchInput.oninput=()=>{query=searchInput.value.trim().toLowerCase();page=0;drawGrid()};
+
+  const compactBtn=btn('มุมมองกะทัดรัด',()=>{compact=true;drawGrid()});
+  const detailBtn=btn('มุมมองละเอียด',()=>{compact=false;drawGrid()});
+  const perPageSel=el('select');perPageSel.setAttribute('aria-label','จำนวนรูปต่อหน้า');
+  for(const [val,txt] of [['24','24 รูป/หน้า'],['48','48 รูป/หน้า'],['9999','แสดงทั้งหมด']]){
+   const opt=el('option',txt);opt.value=val;perPageSel.append(opt)
+  }
+  perPageSel.value=String(pageSize);
+  perPageSel.onchange=()=>{pageSize=Number(perPageSel.value)||24;page=0;drawGrid()};
+  leftGroup.append(countLabel,searchInput,compactBtn,detailBtn,perPageSel);
+
+  const selectPageBtn=btn('เลือกหน้านี้',()=>{
+   const visible=getPageItems();
+   const allSelected=visible.length&&visible.every(v=>selectedSrcs.has(v.image.src));
+   for(const v of visible){if(allSelected)selectedSrcs.delete(v.image.src);else selectedSrcs.add(v.image.src)}
+   drawGrid()
+  });
+  const bulkDelBtn=btn('ลบที่เลือก',async()=>{
+   const targets=[...selectedSrcs];if(!targets.length)return;
+   if(!window.confirm('ย้ายรูปที่เลือก '+targets.length+' รูปใน “'+item.name+'” ไปถังขยะ? กู้คืนได้ภายใน 30 วัน'))return;
+   bulkDelBtn.disabled=true;
+   try{
+    for(const [i,src] of targets.entries()){
+     $('msg').textContent='กำลังลบรูป '+(i+1)+' / '+targets.length+'…';
+     await postChange('remove',{target:'section-photo',id:item.id,image:src})
+    }
+    await refresh();admin(workspace?'menu-'+entry.id:'menus');$('msg').textContent='ย้ายรูปที่เลือก '+targets.length+' รูปไปถังขยะแล้ว'
+   }catch(error){$('msg').textContent=error.message;bulkDelBtn.disabled=false}
+  });
+  bulkDelBtn.className='danger-btn';
   const saveOrder=btn('บันทึกลำดับรูป',async()=>{
    saveOrder.disabled=resetOrder.disabled=true;
    try{await mutate('section-photo-order',{id:item.id,images:draft.map(i=>i.src)},workspace?'menu-'+entry.id:'menus')}
-   catch(error){$('msg').textContent=error.message;updateOrderButtons()}
+   catch(error){$('msg').textContent=error.message;updateControls()}
   });
   saveOrder.className='order-save';
   const resetOrder=btn('ยกเลิกลำดับ',()=>{draft=[...item.images];drawGrid()});
-  resetOrder.className='order-reset';
-  const clear=btn('ลบรูปทั้งหมดในหัวข้อนี้',async()=>{
+  const clear=btn('ลบทั้งหมด',async()=>{
    const message='ย้ายรูปทั้ง '+item.images.length+' รูปใน “'+item.name+'” ไปถังขยะ? กู้คืนได้ภายใน 30 วัน';
    if(!window.confirm(message))return;
    clear.disabled=true;
    try{await mutate('remove',{target:'section-photos',id:item.id,images:item.images.map(i=>i.src)},workspace?'menu-'+entry.id:'menus')}
    catch(error){$('msg').textContent=error.message;clear.disabled=false}
   });
-  function updateOrderButtons(){
-   const dirty=isDirty();
-   saveOrder.disabled=!dirty;
-   resetOrder.hidden=!dirty;
-  }
-  btnGroup.append(saveOrder,resetOrder,clear);
-  tools.append(el('span','รูปในหมวดนี้ '+item.images.length+' รูป · ลากวางหรือใส่เลขลำดับเพื่อจัดแถวแสดงผล'),btnGroup);
-  preview.append(tools);
+  clear.className='danger-btn';
+  rightGroup.append(selectPageBtn,bulkDelBtn,saveOrder,resetOrder,clear);
+  toolbar.append(leftGroup,rightGroup);
+  preview.append(toolbar);
 
-  const grid=el('div');grid.className='menu-preview-grid';preview.append(grid);
+  const pagerTop=el('div');pagerTop.className='photo-pager';
+  const grid=el('div');grid.className='menu-preview-grid';
+  const pagerBot=el('div');pagerBot.className='photo-pager';
+  preview.append(pagerTop,grid,pagerBot);
+
   let dragFrom=-1;
+  function getFiltered(){
+   return draft.map((image,index)=>({image,index})).filter(({image,index})=>{
+    if(!query)return true;
+    const numMatch=query.replace(/^#/,'');
+    if(/^\d+$/.test(numMatch)&&String(index+1)===numMatch)return true;
+    return (image.caption||'').toLowerCase().includes(query)||(image.detail||'').toLowerCase().includes(query)
+   })
+  }
+  function getPageItems(){
+   const all=getFiltered();
+   const totalPages=Math.max(1,Math.ceil(all.length/pageSize));
+   if(page>=totalPages)page=totalPages-1;
+   return all.slice(page*pageSize,(page+1)*pageSize)
+  }
   function movePhoto(from,to){
    const target=Math.max(0,Math.min(draft.length-1,to));
    if(from===target||from<0||from>=draft.length)return;
@@ -377,20 +430,54 @@ function renderMenuPreview(preview,entry){
    draft.splice(target,0,moved);
    drawGrid();
   }
+  function updateControls(){
+   const dirty=isDirty();
+   saveOrder.disabled=!dirty;resetOrder.hidden=!dirty;
+   compactBtn.setAttribute('aria-pressed',String(compact));
+   detailBtn.setAttribute('aria-pressed',String(!compact));
+   bulkDelBtn.hidden=selectedSrcs.size===0;
+   bulkDelBtn.textContent='ลบที่เลือก ('+selectedSrcs.size+' รูป)';
+  }
+  function renderPager(node,total,totalPages){
+   node.replaceChildren();
+   node.hidden=totalPages<=1;
+   if(totalPages<=1)return;
+   const start=page*pageSize+1,end=Math.min(total,(page+1)*pageSize);
+   const prevBtn=btn('◀ หน้าก่อน',()=>{if(page>0){page--;drawGrid();toolbar.scrollIntoView({block:'nearest'})}});prevBtn.disabled=page===0;
+   const info=el('span','หน้า '+(page+1)+' / '+totalPages+' (รูปที่ '+start+'–'+end+' จาก '+total+' รูป)');
+   const nextBtn=btn('หน้าถัดไป ▶',()=>{if(page<totalPages-1){page++;drawGrid();toolbar.scrollIntoView({block:'nearest'})}});nextBtn.disabled=page>=totalPages-1;
+   node.append(prevBtn,info,nextBtn)
+  }
   function drawGrid(){
+   const all=getFiltered();
+   const totalPages=Math.max(1,Math.ceil(all.length/pageSize));
+   if(page>=totalPages)page=totalPages-1;
+   const visible=all.slice(page*pageSize,(page+1)*pageSize);
+   const allPageSelected=visible.length>0&&visible.every(v=>selectedSrcs.has(v.image.src));
+   selectPageBtn.textContent=allPageSelected?'ยกเลิกเลือกหน้านี้':'เลือกหน้านี้';
+   grid.classList.toggle('compact',compact);
+   updateControls();
+   renderPager(pagerTop,all.length,totalPages);
+   renderPager(pagerBot,all.length,totalPages);
    grid.replaceChildren();
-   updateOrderButtons();
-   draft.forEach((image,index)=>{
-    const card=el('figure');card.draggable=true;
-    card.addEventListener('dragstart',e=>{dragFrom=index;card.classList.add('dragging');if(e.dataTransfer){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(index))}});
-    card.addEventListener('dragend',()=>{dragFrom=-1;card.classList.remove('dragging');for(const c of grid.children)c.classList.remove('drag-over')});
-    card.addEventListener('dragover',e=>{if(dragFrom<0||dragFrom===index)return;e.preventDefault();card.classList.add('drag-over')});
-    card.addEventListener('dragleave',()=>card.classList.remove('drag-over'));
-    card.addEventListener('drop',e=>{e.preventDefault();card.classList.remove('drag-over');if(dragFrom>=0&&dragFrom!==index)movePhoto(dragFrom,index)});
+   if(!visible.length){grid.append(el('p','ไม่พบรูปที่ตรงกับคำค้นหา'));return}
+   visible.forEach(({image,index})=>{
+    const card=el('figure');card.draggable=!query;
+    const isSel=selectedSrcs.has(image.src);
+    if(isSel)card.classList.add('selected-card');
+    if(!query){
+     card.addEventListener('dragstart',e=>{dragFrom=index;card.classList.add('dragging');if(e.dataTransfer){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(index))}});
+     card.addEventListener('dragend',()=>{dragFrom=-1;card.classList.remove('dragging');for(const c of grid.children)c.classList.remove('drag-over')});
+     card.addEventListener('dragover',e=>{if(dragFrom<0||dragFrom===index)return;e.preventDefault();card.classList.add('drag-over')});
+     card.addEventListener('dragleave',()=>card.classList.remove('drag-over'));
+     card.addEventListener('drop',e=>{e.preventDefault();card.classList.remove('drag-over');if(dragFrom>=0&&dragFrom!==index)movePhoto(dragFrom,index)});
+    }
 
     const orderBar=el('div');orderBar.className='photo-order-bar';
-    const rowNum=Math.floor(index/3)+1;
-    const badge=el('span','#'+(index+1)+' (แถว '+rowNum+')');badge.className='photo-order-badge';badge.title='ลากเพื่อย้ายตำแหน่ง';
+    const chk=el('input');chk.type='checkbox';chk.className='photo-select-chk';chk.checked=isSel;chk.setAttribute('aria-label','เลือกรูปที่ '+(index+1));
+    chk.onchange=()=>{if(chk.checked)selectedSrcs.add(image.src);else selectedSrcs.delete(image.src);card.classList.toggle('selected-card',chk.checked);updateControls()};
+    const badge=el('span','#'+(index+1));badge.className='photo-order-badge';badge.title='ลากเพื่อย้ายตำแหน่ง (แถว '+(Math.floor(index/3)+1)+')';
+    const leftBar=el('div');leftBar.style.cssText='display:flex;align-items:center;gap:6px';leftBar.append(chk,badge);
     const orderBtns=el('div');orderBtns.className='photo-order-btns';
     const toTop=btn('ต้นสุด',()=>movePhoto(index,0));toTop.title='ย้ายไปลำดับที่ 1';toTop.disabled=index===0;
     const prev=btn('◀',()=>movePhoto(index,index-1));prev.setAttribute('aria-label','เลื่อนไปก่อนหน้า');prev.disabled=index===0;
@@ -400,29 +487,34 @@ function renderMenuPreview(preview,entry){
     posInput.onchange=applyPos;
     posInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();applyPos()}};
     orderBtns.append(toTop,prev,next,posInput);
-    orderBar.append(badge,orderBtns);
+    orderBar.append(leftBar,orderBtns);
     card.append(orderBar);
 
     const img=photo(image.src,image.caption||item.name);
     img.loading='lazy';img.draggable=false;card.append(img);
     if(image.caption)card.append(el('figcaption',image.caption));
+    const detailWrap=el('div');detailWrap.className='photo-detail-wrap';
+    const detail=detailField(detailWrap,image.detail);
+    card.append(detailWrap);
     const controls=el('div');controls.className='photo-actions';
-    const remove=btn('ลบรูป',()=>{
-     const confirm=btn('ยืนยันลบรูป',async()=>{
-      confirm.disabled=true;
-      try{await mutate('remove',{target:'section-photo',id:item.id,image:image.src},workspace?'menu-'+entry.id:'menus')}
-      catch(error){$('msg').textContent=error.message;confirm.disabled=false}
-     });
-     controls.replaceChildren(el('p','ย้ายรูปนี้ไปถังขยะ?'),confirm,btn('ยกเลิก',()=>controls.replaceChildren(saveDetail,remove)))
-    });
-    const detail=detailField(card,image.detail),saveDetail=btn('บันทึก',async()=>{
+    const toggleDetailBtn=btn('แก้ไข',()=>{card.classList.toggle('editing-detail');toggleDetailBtn.textContent=card.classList.contains('editing-detail')?'ซ่อน':'แก้ไข'});
+    toggleDetailBtn.hidden=!compact;
+    const saveDetail=btn('บันทึก',async()=>{
      saveDetail.disabled=true;
      try{const value=detail.value.trim();await postChange('photo-detail',{id:item.id,image:image.src,detail:value});image.detail=value;saveDetail.disabled=detail.value.trim()===value;$('msg').textContent='บันทึกคำอธิบายแล้ว'}
      catch(error){$('msg').textContent=error.message;saveDetail.disabled=false}
     });
+    const remove=btn('ลบ',()=>{
+     const confirmBtn=btn('ยืนยันลบ',async()=>{
+      confirmBtn.disabled=true;
+      try{await mutate('remove',{target:'section-photo',id:item.id,image:image.src},workspace?'menu-'+entry.id:'menus')}
+      catch(error){$('msg').textContent=error.message;confirmBtn.disabled=false}
+     });
+     controls.replaceChildren(el('p','ย้ายรูปนี้ไปถังขยะ?'),confirmBtn,btn('ยกเลิก',()=>controls.replaceChildren(toggleDetailBtn,saveDetail,remove)))
+    });
     remove.className='delete-photo';saveDetail.disabled=true;
     detail.oninput=()=>{saveDetail.disabled=detail.value.trim()===(image.detail||'')};
-    controls.append(saveDetail,remove);card.append(controls);grid.append(card)
+    controls.append(toggleDetailBtn,saveDetail,remove);card.append(controls);grid.append(card)
    });
   }
   drawGrid();
@@ -729,17 +821,43 @@ function menuPanel(direct=false){
  if(!roots.length)return;
  const entries=roots.flatMap(s=>[s,...data.sections.filter(c=>c.parentId===s.id)]);
  const labels=entries.map(s=>s.parentId?roots.find(p=>p.id===s.parentId).name+' › '+s.name:s.name);
- const edit=el('form');edit.className='panel';panel.append(el('hr'),edit);
- const selected=field(edit,'เลือกเมนูที่ต้องการจัดการ','',labels),title=field(edit,'ชื่อเมนู','text'),settings=menuContentFields(edit);
- const preview=el('section');preview.className='menu-preview';edit.insertBefore(preview,title.parentNode);
- if(direct)panel.insertBefore(edit,create);
- title.maxLength=80;
+ const isContactSection=s=>Boolean(s&&(s.id==='order-contact'||s.anchor==='contact'||/ติดต่อ/.test(s.name||'')));
+ const hasExtrasData=s=>Boolean(s?.extras&&(s.extras.mapUrl||s.extras.lineQr||s.extras.textQr||s.extras.lineId||s.extras.lineUrl));
+
+ const manageWrap=el('div');manageWrap.className='panel';panel.append(el('hr'),manageWrap);
+ if(direct)panel.insertBefore(manageWrap,create);
+ const selected=field(manageWrap,'เลือกเมนูที่ต้องการจัดการ','',labels);
  const current=()=>entries[selected.selectedIndex];
  const portfolio=roots.find(s=>s.order===0||s.id==='portfolio'||s.name==='ผลงานของเรา');
  const initial=entries.find(s=>s.id===selectedMenuId)||portfolio||entries[0];
  selected.selectedIndex=entries.indexOf(initial);
+
+ const tabBar=el('div');tabBar.className='menu-tabs';manageWrap.append(tabBar);
+ const tabPhotosBtn=btn('จัดการรูปภาพ',()=>setMenuTab('photos'));
+ const tabUploadBtn=btn('เพิ่มรูปใหม่',()=>setMenuTab('upload'));
+ const tabSettingsBtn=btn('ตั้งค่าหมวดนี้',()=>setMenuTab('settings'));
+ tabBar.append(tabPhotosBtn,tabUploadBtn,tabSettingsBtn);
+
+ const preview=el('section');preview.className='menu-preview';manageWrap.append(preview);
+ const edit=el('form');edit.className='panel';manageWrap.append(edit);
+ const title=field(edit,'ชื่อเมนู','text'),settings=menuContentFields(edit);
+ title.maxLength=80;
  const textWeightSel=field(edit,'ความหนาข้อความในหมวดนี้','',['ตัวปกติ','ตัวหนา']);
  textWeightSel.options[0].value='normal';textWeightSel.options[1].value='bold';
+ function secSizeControl(parent,labelText){
+  const label=el('label',labelText);
+  const row=el('div');row.className='mobile-range-row';
+  const range=el('input');range.type='range';range.min=50;range.max=250;range.step=1;range.value='100';
+  const num=el('input');num.type='number';num.min=50;num.max=250;num.step=1;num.value='100';num.required=true;
+  range.oninput=()=>{num.value=range.value};
+  num.oninput=()=>{if(num.valueAsNumber>=50&&num.valueAsNumber<=250)range.value=num.value};
+  row.append(range,num);label.append(row);parent.append(label);
+  return {range,num}
+ }
+ const secFontRow=el('div');secFontRow.className='slide-dim-grid';edit.append(secFontRow);
+ const titleSizeCtrl=secSizeControl(secFontRow,'ขนาดฟอนต์ชื่อหัวข้อ / เมนูย่อย (%)');
+ const textSizeCtrl=secSizeControl(secFontRow,'ขนาดฟอนต์ข้อความในหมวดนี้ (%)');
+
  const textQrBox=el('div');textQrBox.className='extras-editor';
  textQrBox.append(el('h4','LINE Official QR Code (แสดงในส่วนข้อความหน้าเว็บ)'));
  const lineGrid=el('div');lineGrid.className='extras-grid-2';textQrBox.append(lineGrid);
@@ -818,10 +936,35 @@ function menuPanel(direct=false){
   const f=textQrPicker.files[0];if(f)textQrObjectUrl=URL.createObjectURL(f);
   syncExtrasPreview()
  };
+
+ const form=el('form');form.className='panel batch-upload';manageWrap.append(form);
+ form.append(el('h3','เพิ่มรูปในหมวด'));
+ const menu=field(form,'หมวดปลายทาง','',labels);
+
+ let activeMenuTab='photos';
+ function setMenuTab(tab){
+  activeMenuTab=tab;
+  preview.hidden=tab!=='photos';
+  form.hidden=tab!=='upload';
+  edit.hidden=tab!=='settings';
+  tabPhotosBtn.setAttribute('aria-pressed',String(tab==='photos'));
+  tabUploadBtn.setAttribute('aria-pressed',String(tab==='upload'));
+  tabSettingsBtn.setAttribute('aria-pressed',String(tab==='settings'));
+ }
+
  selected.onchange=()=>{
   const s=current();selectedMenuId=s.id;menu.selectedIndex=selected.selectedIndex;renderMenuPreview(preview,s);
+  const childCount=data.sections.filter(c=>c.parentId===s.id).reduce((sum,c)=>sum+c.images.length,0);
+  const totalPhotos=s.images.length+childCount;
+  tabPhotosBtn.textContent='จัดการรูปภาพ ('+totalPhotos+' รูป)';
+  const showMasterExtras=isContactSection(s)||hasExtrasData(s);
+  textQrBox.hidden=!showMasterExtras;
+  extrasBox.hidden=!showMasterExtras;
   title.value=s.name;settings.layout.value=s.layout||'gallery';settings.text.value=s.text||'';settings.layout.onchange();
   textWeightSel.value=s.textWeight==='bold'?'bold':'normal';
+  const ts=Number.isInteger(s.titleSize)?s.titleSize:100,txs=Number.isInteger(s.textSize)?s.textSize:100;
+  titleSizeCtrl.range.value=titleSizeCtrl.num.value=String(ts);
+  textSizeCtrl.range.value=textSizeCtrl.num.value=String(txs);
   const ex=s.extras||{};
   exPos.value=ex.position==='top'?'top':'bottom';
   exLayout.value=['side','side-reverse','stacked','center'].includes(ex.layout)?ex.layout:'side';
@@ -829,34 +972,37 @@ function menuPanel(direct=false){
   lineLabel.value=ex.lineLabel||'';textQrLabel.value=ex.textQrLabel||'';lineId.value=ex.lineId||'';lineUrl.value=ex.lineUrl||'';
   removeQrFlag=false;qrPicker.value='';if(qrObjectUrl){URL.revokeObjectURL(qrObjectUrl);qrObjectUrl=''}
   removeTextQrFlag=false;textQrPicker.value='';if(textQrObjectUrl){URL.revokeObjectURL(textQrObjectUrl);textQrObjectUrl=''}
-  syncExtrasPreview()
+  syncExtrasPreview();
+  setMenuTab((s.layout==='text'||(isContactSection(s)&&totalPhotos===0))?'settings':'photos');
  };
  const saveEdit=el('button','บันทึกการแก้ไข');edit.append(saveEdit);
  edit.onsubmit=async e=>{
   e.preventDefault();saveEdit.disabled=true;
   try{
-   const qrFile=qrPicker.files[0]?readImage(qrPicker.files[0]):null;
-   const textQrFile=textQrPicker.files[0]?readImage(textQrPicker.files[0]):null;
+   const s=current();
+   const showMasterExtras=isContactSection(s)||hasExtrasData(s);
+   const qrFile=showMasterExtras&&qrPicker.files[0]?readImage(qrPicker.files[0]):null;
+   const textQrFile=showMasterExtras&&textQrPicker.files[0]?readImage(textQrPicker.files[0]):null;
    await mutate('section-content',{
-    id:current().id,name:title.value,text:settings.text.value,layout:settings.layout.value,textWeight:textWeightSel.value,
-    extras:{
-     mapUrl:mapInput.value,mapTitle:mapTitle.value,
-     lineId:lineId.value,lineUrl:lineUrl.value,lineLabel:lineLabel.value,textQrLabel:textQrLabel.value,
-     position:exPos.value,layout:exLayout.value
-    },
-    ...(removeQrFlag&&!qrFile?{removeLineQr:true}:{}),
-    ...(removeTextQrFlag&&!textQrFile?{removeTextQr:true}:{}),
-    ...(qrFile?{image:qrFile}:{}),
-    ...(textQrFile?{textQrImage:textQrFile}:{})
-   },direct?'menu-'+current().id:'menus')
+    id:s.id,name:title.value,text:settings.text.value,layout:settings.layout.value,textWeight:textWeightSel.value,
+    titleSize:titleSizeCtrl.num.valueAsNumber,textSize:textSizeCtrl.num.valueAsNumber,
+    ...(showMasterExtras?{
+     extras:{
+      mapUrl:mapInput.value,mapTitle:mapTitle.value,
+      lineId:lineId.value,lineUrl:lineUrl.value,lineLabel:lineLabel.value,textQrLabel:textQrLabel.value,
+      position:exPos.value,layout:exLayout.value
+     },
+     ...(removeQrFlag&&!qrFile?{removeLineQr:true}:{}),
+     ...(removeTextQrFlag&&!textQrFile?{removeTextQr:true}:{}),
+     ...(qrFile?{image:qrFile}:{}),
+     ...(textQrFile?{textQrImage:textQrFile}:{})
+    }:{})
+   },direct?'menu-'+s.id:'menus')
   }catch(err){$('msg').textContent=err.message;saveEdit.disabled=false}
  };
  edit.append(btn('ลบเมนู',async()=>{const s=current();if(!confirm('ย้าย “'+s.name+'” และเมนูย่อยไปถังขยะ?'))return;
   try{await mutate('remove',{target:'section',id:s.id},'menus')}catch(err){$('msg').textContent=err.message}
  }));
- const form=el('form');form.className='panel';panel.append(el('hr'),form);
- form.classList.add('batch-upload');form.append(el('h3','เพิ่มรูปในหมวด'));
- const menu=field(form,'หมวดปลายทาง','',labels);
  menu.onchange=()=>{selected.selectedIndex=menu.selectedIndex;selected.onchange()};selected.onchange();
  const picker=fileField(form);picker.multiple=true;picker.required=false;
  const common=field(form,'คำอธิบายร่วม (ถ้ามี)','text');common.required=false;common.maxLength=1200;
@@ -1240,7 +1386,7 @@ function mountGallery(gallery,items,label){
   gallery.style.setProperty('--card-width',Math.round(width)+'px');
   gallery.style.setProperty('--card-height',Math.round(cardH)+'px');
   const slots=items.length===1?1:(straight?2*Math.ceil(gallery.clientWidth/spacing)+3:2*Math.ceil(half/spacing)+5);
-  if(track.children.length!==slots){track.replaceChildren();for(let i=0;i<slots;i++){const img=el('img');img.className='arc-card';img.draggable=false;img.alt='';track.append(img)}}
+  if(track.children.length!==slots){track.replaceChildren();for(let i=0;i<slots;i++){const img=el('img');img.className='arc-card';img.draggable=false;img.decoding='async';img.alt='';track.append(img)}}
   paint();resume()
  }
  gallery.tabIndex=0;

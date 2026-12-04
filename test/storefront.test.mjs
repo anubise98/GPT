@@ -398,3 +398,30 @@ test('slide-sizes supports portrait/landscape orientation, custom width/height, 
   const afterPartial = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
   assert.deepEqual(afterPartial.slideSizes, {home: 120, galleries: 100, orientation: 'portrait', width: 210, height: 320, fit: 'contain'});
 });
+
+test('section-content validates and persists titleSize and textSize for sections and submenus', async () => {
+  const objects = new Map();
+  const bucket = {
+    list: async ({prefix}) => ({objects: [...objects.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key}))}),
+    get: async key => objects.get(key) || null,
+    put: async (key, data) => { objects.set(key, {body: data, json: async () => JSON.parse(data)}); },
+  };
+  const owner = {userId: 'owner-1', email: 'owner@example.com', owner: 'owner@example.com'};
+  const starter = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  const secId = starter.sections[0].id;
+  const postContent = body => handle(new Request('https://store.example/api/section-content', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: 'https://store.example'},
+    body: JSON.stringify(body),
+  }), bucket, asset, owner);
+
+  assert.equal((await postContent({id: secId, layout: 'both', text: 'รายละเอียด', titleSize: 20, textSize: 120})).status, 400);
+  assert.equal((await postContent({id: secId, layout: 'both', text: 'รายละเอียด', titleSize: 120, textSize: 300})).status, 400);
+  assert.equal((await postContent({id: secId, layout: 'both', text: 'รายละเอียด', titleSize: 130, textSize: 115, textWeight: 'bold'})).status, 201);
+
+  const updated = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  const sec = updated.sections.find(s => s.id === secId);
+  assert.equal(sec.titleSize, 130);
+  assert.equal(sec.textSize, 115);
+  assert.equal(sec.textWeight, 'bold');
+});
