@@ -18,5 +18,5 @@ function staticAsset(path,req){
  }
  return new Response(Uint8Array.from(atob(files[path]),c=>c.charCodeAt(0)),{headers})
 }
-const entry=fs.readFileSync('accounts.mjs','utf8')+'\n'+fs.readFileSync('handler.mjs','utf8').replace(/^import .*?;\r?\n/,'')+'\nconst files='+JSON.stringify(files)+';\nconst versions='+JSON.stringify(versions)+';\n'+staticAsset.toString()+'\n'+`export default {async scheduled(event,env,ctx){ctx.waitUntil(purgeExpired(env.BUCKET))},fetch(req,env){return handle(req,env.BUCKET,path=>staticAsset(path,req),{googleOwner:env.GOOGLE_OWNER_EMAIL,maintenanceToken:env.FORMWORK_MAINTENANCE_TOKEN,ip:req.headers.get('cf-connecting-ip'),db:env.AUTH_DB})}}`;
+const entry=fs.readFileSync('seo.mjs','utf8')+'\n'+fs.readFileSync('accounts.mjs','utf8')+'\n'+fs.readFileSync('handler.mjs','utf8').replace(/^import .*?;\r?\n/gm,'')+'\nconst files='+JSON.stringify(files)+';\nconst versions='+JSON.stringify(versions)+';\n'+staticAsset.toString()+'\n'+`export default {async scheduled(event,env,ctx){ctx.waitUntil(purgeExpired(env.BUCKET))},fetch(req,env){return handle(req,env.BUCKET,path=>staticAsset(path,req),{googleOwner:env.GOOGLE_OWNER_EMAIL,maintenanceToken:env.FORMWORK_MAINTENANCE_TOKEN,ip:req.headers.get('cf-connecting-ip'),db:env.AUTH_DB})}}`;
 fs.mkdirSync('dist/server',{recursive:true});fs.writeFileSync('dist/server/index.js',entry);

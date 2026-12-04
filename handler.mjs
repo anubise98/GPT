@@ -1,3 +1,4 @@
+import {defaultSeo,validateSeo,seoHead,seoDiscovery} from './seo.mjs';
 import {localIdentity,writeAccount,localLogin,localLogout} from './accounts.mjs';
 const initialCategories=['เชิ้ตออฟฟิศ','เชิ้ตงานบริการ'];
 const initialProducts=['Oxford Stripe','Classic Poplin','Service Camp'].map((name,i)=>({id:'s'+i,name,category:initialCategories[i===2?1:0],price:[590,550,520][i],images:['/assets/'+(i+1)+'.jpg']}));
@@ -51,6 +52,7 @@ function records(rows,trash=new Map()){
  let slideSizes={home:100,galleries:100,orientation:'landscape',width:280,height:210,fit:'cover'};
  let mobile={sizes:null,slideHome:null,columns:2,navSingleLine:false,navInlineBrand:false,navFontSize:100,brandFontSize:100};
  let theme={...defaultTheme};
+ let seo={...defaultSeo};
  let footer={name:'Shirt-Uniform',description:'สตูดิโอยูนิฟอร์ม · ร้านตัวอย่าง'};
  let hero={eyebrow:'Shirt-Uniform / UNIFORM STUDIO',title:'เสื้อเชิ้ตทำงานสำหรับทีมคุณ',description:'เลือกเชิ้ตให้เข้ากับงาน ตั้งแต่วันประชุมในออฟฟิศ จนถึงวันที่ต้องต้อนรับลูกค้า',button:'เลือกดูเสื้อเชิ้ต'};
  let collection={eyebrow:'SHIRT COLLECTION',title:'คอลเลกชันเสื้อเชิ้ต',allLabel:'ทั้งหมด'};
@@ -73,6 +75,7 @@ function records(rows,trash=new Map()){
  for(const {audit,...row} of rows){
   if(row.kind==='state'){
    footer={...footer,...row.catalog.footer};
+   seo={...defaultSeo,...row.catalog.seo};
    hero={...hero,...row.catalog.hero};slideSizes={...slideSizes,...row.catalog.slideSizes};
    if(row.catalog.mobile)mobile={...mobile,...row.catalog.mobile};
    if(row.catalog.theme)theme={...theme,...row.catalog.theme};
@@ -88,6 +91,7 @@ function records(rows,trash=new Map()){
   if(row.kind==='slide-sizes')slideSizes={...slideSizes,...row.sizes};
   if(row.kind==='mobile-display')mobile={...mobile,...row.mobile};
   if(row.kind==='theme')theme={...theme,...row.theme};
+  if(row.kind==='seo')seo={...defaultSeo,...row.seo};
   if(row.kind==='footer')footer=row.footer;
   if(row.kind==='hero')hero={...hero,...row.hero};
   if(row.kind==='collection')collection={...collection,...row.collection};
@@ -163,7 +167,7 @@ function records(rows,trash=new Map()){
    if(row.target==='category'){categories.delete(row.id);for(const p of products.values())if(p.category===row.id)p.category=''}
   }
  }
- return {menuVersion:1,slideSizes,mobile,theme,footer,hero,collection,sections:[...sections.values()].sort((a,b)=>(a.order??3)-(b.order??3)),categories:[...categories],products:[...products.values()],slides:[...slides.values()]}
+ return {seo,menuVersion:1,slideSizes,mobile,theme,footer,hero,collection,sections:[...sections.values()].sort((a,b)=>(a.order??3)-(b.order??3)),categories:[...categories],products:[...products.values()],slides:[...slides.values()]}
 }
 function mediaIn(catalog,trash){
  const urls=new Set();
@@ -364,7 +368,7 @@ async function readVisitStats(bucket,db,now=Date.now()){
   series:{daily,weekly,monthly,yearly}
  }
 }
-async function storefront(bucket,assets,db){
+async function storefront(bucket,assets,db,requestUrl){
  const [template,{catalog},totalViews]=await Promise.all([assets('/index.html').then(page=>page.text()),publicSnapshot(bucket),readTotalViews(bucket,db)]);
  const {hero,footer,sections,slideSizes,mobile,theme:rawTheme,slides}=catalog;
  const theme={...defaultTheme,...rawTheme};
@@ -376,12 +380,15 @@ async function storefront(bucket,assets,db){
  const anchor=item=>'#'+escape(item.anchor||'gallery-'+item.id);
  const brand=hero.brand||hero.eyebrow||footer.name||'';
  const logo=hero.logo?escape(hero.logo):'';
+ const activeSeo={...catalog.seo};
+ if(activeSeo.shareImage?.startsWith('/media/')&&!mediaIn(catalog,new Map()).has(activeSeo.shareImage))activeSeo.shareImage='';
+ const metadata=seoHead(activeSeo,{title:brand||hero.title||'หน้าร้าน',description:hero.description,brand},requestUrl);
  const parts={
   brand:escape(brand),brandLogo:logo?'<img class="brand-logo" src="'+logo+'" alt="">':'',
   favicon:logo?'<link id="siteFavicon" rel="icon" href="'+logo+'">':'<link id="siteFavicon" rel="icon" href="data:,">',
   fontUrl:escape(fontUrl),themeStyle,
   visitorCount:'<strong class="vc-num" title="ยอดผู้เข้าชมเว็บไซต์">'+totalViews.toLocaleString('en-US')+'</strong>',
-  title:escape(brand||hero.title||'หน้าร้าน'),footerName:escape(footer.name),footerDescription:escape(footer.description),
+  title:escape(metadata.title),seoHead:metadata.head,footerName:escape(footer.name),footerDescription:escape(footer.description),
   links:roots.map(item=>'<a href="'+anchor(item)+'">'+escape(item.name)+'</a>').join(''),
   hero:[['small','eyebrow'],['h1','title'],['p','description'],['a','button']].map(([tag,key])=>{
    const link=tag==='a'?' class="btn" href="'+(roots.length?anchor(roots[0]):'#sections')+'"':'';
@@ -390,13 +397,14 @@ async function storefront(bucket,assets,db){
    const fw=hero.weights?.[key]==='bold'?';--fw:700':hero.weights?.[key]==='normal'?';--fw:400':'';
    return '<'+tag+link+hidden+'><span style="--fs-desktop:'+desktop+'%;--fs-mobile:'+mob+'%'+fw+'">'+escape(hero[key])+'</span></'+tag+'>'
   }).join(''),
-  catalog:JSON.stringify({hero,footer,sections,slideSizes,mobile,theme,slides:slides.map(({id,image,name,detail})=>({id,image,name,detail}))}).replace(/</g,'\\u003c')
+  catalog:JSON.stringify({seo:catalog.seo,hero,footer,sections,slideSizes,mobile,theme,slides:slides.map(({id,image,name,detail})=>({id,image,name,detail}))}).replace(/</g,'\\u003c')
  };
  return new Response(template.replace(/\{\{(\w+)\}\}/g,(_,key)=>parts[key]??''),{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store'}})
 }
 export async function handle(req,bucket,assets,context={}){
  const response=await routeRequest(req,bucket,assets,context);
  const headers=new Headers(response.headers);
+ if(/^\/(?:admin|manage|login|api|auth)(?:\/|$)/.test(new URL(req.url).pathname))headers.set('X-Robots-Tag','noindex, nofollow');
  headers.set('X-Content-Type-Options','nosniff');
  headers.set('Referrer-Policy','strict-origin-when-cross-origin');
  if(headers.get('Content-Type')?.includes('text/html')){
@@ -417,8 +425,9 @@ async function routeRequest(req,bucket,assets,context={}){
    return privateJson(await purgeExpired(bucket))
   }
  }
- if(req.method==='GET'&&(path==='/'||path==='/index.html'))return storefront(bucket,async path=>assets(path),context.db);
+ if(req.method==='GET'&&(path==='/'||path==='/index.html'))return storefront(bucket,async path=>assets(path),context.db,req.url);
  if(path==='/login'&&req.method==='GET')return assets('/login.html');
+ if(req.method==='GET'&&['/robots.txt','/sitemap.xml'].includes(path))return seoDiscovery(path,(await publicSnapshot(bucket)).catalog.seo);
  if(req.method==='GET'&&path==='/api/catalog')return privateJson((await publicSnapshot(bucket)).catalog);
  if(req.method==='POST'&&path==='/api/visit'){
   if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
@@ -464,7 +473,7 @@ async function routeRequest(req,bucket,assets,context={}){
   return privateJson([...mediaIn(records(events),new Map())].filter(src=>mediaPath.test(src)&&!saved.has(previewKey(src))))
  }
  if(req.method==='GET'){if(/^\/media\/[\w-]+\.(jpeg|png|webp)$/.test(path)){const {media}=await publicSnapshot(bucket);if(!media.has(path))return reply('',404);const preview=url.searchParams.get('size')==='preview'&&await bucket.get(previewKey(path));const obj=preview||await bucket.get(path.slice(1));const cacheHeader='public, max-age=604800, stale-while-revalidate=2592000';if(obj?.httpEtag&&req.headers.get('If-None-Match')===obj.httpEtag)return new Response(null,{status:304,headers:{ETag:obj.httpEtag,'Cache-Control':cacheHeader}});return obj?new Response(obj.body,{headers:{...(obj.httpEtag?{ETag:obj.httpEtag}:{}),'Content-Type':preview?'image/webp':'image/'+path.split('.').pop(),'Cache-Control':cacheHeader,'X-Content-Type-Options':'nosniff'}}):reply('',404)}return assets(path)}
- if(req.method!=='POST'||!['/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/slide-order','/api/mobile-display','/api/theme','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
+ if(req.method!=='POST'||!['/api/seo','/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/slide-order','/api/mobile-display','/api/theme','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
  const contentType=req.headers.get('Content-Type')||'';
  const multipart=contentType.startsWith('multipart/form-data')&&['/api/photo-preview','/api/hero','/api/product','/api/photo','/api/section-photo','/api/section-content','/api/slide','/api/edit'].includes(path);
@@ -574,6 +583,10 @@ async function routeRequest(req,bucket,assets,context={}){
   const fit=data.fit===undefined?(catalog.slideSizes.fit??'cover'):(['cover','contain'].includes(data.fit)?data.fit:null);
   if(!fit)return reply('กรุณาเลือกรูปแบบการแสดงภาพในกรอบให้ถูกต้อง',400);
   row={kind,sizes:{home:data.home,galleries:data.galleries,orientation,width,height,fit}};description='ขนาดรูปสไลด์ · '+width+'×'+height+'px'
+ }else if(kind==='seo'){
+  let seo;try{seo=validateSeo(data)}catch(error){return reply(error.message,400)}
+  if(seo.shareImage.startsWith('/media/')&&!mediaIn(catalog,new Map()).has(seo.shareImage))return reply('เลือกรูปที่ยังอยู่ในคลังร้าน',400);
+  row={kind,seo};description='ตั้งค่า SEO หน้าแรก · '+(seo.enabled?'เปิดใช้':'เตรียมข้อมูล');
  }else if(kind==='footer'){
   if(typeof data.name!=='string'||data.name.length>120||typeof data.description!=='string'||data.description.length>1200)return reply('ตรวจสอบข้อความส่วนท้ายเว็บไซต์',400);
   row={kind,footer:{name:data.name.trim(),description:data.description.trim()}};description='ส่วนท้ายเว็บไซต์'
