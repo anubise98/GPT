@@ -425,3 +425,14 @@ test('section-content validates and persists titleSize and textSize for sections
   assert.equal(sec.textSize, 115);
   assert.equal(sec.textWeight, 'bold');
 });
+
+test('dropdown items highlight with theme primary on hover and admin shows live font-size preview', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /#menuLinks \.top-submenu a:is\(:hover,:focus-visible,:active\)[^{]*\{background:var\(--primary,#163444\);color:var\(--primary-ink,#fff\)\}/);
+  const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /font-size-preview/);
+  assert.match(app, /function syncFontPreview\(\)/);
+  const ws = await readFile(new URL('../workspace.html', import.meta.url), 'utf8');
+  assert.match(ws, /\.fp-title\{[^}]*var\(--sec-title-scale,1\)/);
+});

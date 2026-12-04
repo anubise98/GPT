@@ -849,14 +849,39 @@ function menuPanel(direct=false){
   const row=el('div');row.className='mobile-range-row';
   const range=el('input');range.type='range';range.min=50;range.max=250;range.step=1;range.value='100';
   const num=el('input');num.type='number';num.min=50;num.max=250;num.step=1;num.value='100';num.required=true;
-  range.oninput=()=>{num.value=range.value};
-  num.oninput=()=>{if(num.valueAsNumber>=50&&num.valueAsNumber<=250)range.value=num.value};
-  row.append(range,num);label.append(row);parent.append(label);
+  range.oninput=()=>{num.value=range.value;syncFontPreview()};
+  num.oninput=()=>{if(num.valueAsNumber>=50&&num.valueAsNumber<=250)range.value=num.value;syncFontPreview()};
+  const reset=el('button','100%');reset.type='button';reset.className='font-reset';reset.title='กลับเป็นขนาดปกติ';
+  reset.onclick=()=>{range.value=num.value='100';syncFontPreview()};
+  row.append(range,num,reset);label.append(row);parent.append(label);
   return {range,num}
  }
  const secFontRow=el('div');secFontRow.className='slide-dim-grid';edit.append(secFontRow);
  const titleSizeCtrl=secSizeControl(secFontRow,'ขนาดฟอนต์ชื่อหัวข้อ / เมนูย่อย (%)');
  const textSizeCtrl=secSizeControl(secFontRow,'ขนาดฟอนต์ข้อความในหมวดนี้ (%)');
+ const fontPreview=el('div');fontPreview.className='font-size-preview';fontPreview.setAttribute('aria-live','polite');
+ const fpHead=el('div');fpHead.className='fp-head';
+ fpHead.append(el('strong','ตัวอย่างก่อนบันทึก'),el('span','ยังไม่แสดงบนหน้าเว็บจนกว่าจะกด “บันทึกการแก้ไข”'));
+ const fpTitle=el('h2');fpTitle.className='fp-title';
+ const fpPills=el('div');fpPills.className='fp-pills';
+ const fpPill=el('span');fpPill.className='fp-pill active';const fpPillNormal=el('span','เมนูอื่น (100%)');fpPillNormal.className='fp-pill';
+ fpPills.append(fpPill,fpPillNormal);
+ const fpText=el('p');fpText.className='fp-text';
+ const fpMeta=el('div');fpMeta.className='fp-meta';
+ fontPreview.append(fpHead,fpTitle,fpPills,fpText,fpMeta);edit.append(fontPreview);
+ function syncFontPreview(){
+  const clamp=v=>Math.min(250,Math.max(50,Number.isFinite(v)?v:100));
+  const ts=clamp(titleSizeCtrl.num.valueAsNumber),xs=clamp(textSizeCtrl.num.valueAsNumber);
+  const name=title.value.trim()||'ชื่อหัวข้อ';
+  fpTitle.textContent=name;fpTitle.style.setProperty('--sec-title-scale',String(ts/100));
+  fpPill.textContent=name;fpPill.style.fontSize=ts+'%';
+  const sample=(settings.text.value||'').trim();
+  fpText.textContent=sample?(sample.length>180?sample.slice(0,180)+'…':sample):'ตัวอย่างข้อความในหมวดนี้ เสื้อเชิ้ตยูนิฟอร์มคุณภาพดี ตัดเย็บตามขนาด รองรับงานองค์กรทุกรูปแบบ';
+  fpText.style.fontSize=xs+'%';fpText.dataset.weight=textWeightSel.value==='bold'?'bold':'normal';
+  const tag=v=>v===100?'ขนาดปกติ':v<100?'เล็กลง '+(100-v)+'%':'ใหญ่ขึ้น '+(v-100)+'%';
+  fpMeta.textContent='หัวข้อ / เมนูย่อย: '+ts+'% ('+tag(ts)+') · ข้อความ: '+xs+'% ('+tag(xs)+')';
+ }
+ title.addEventListener('input',syncFontPreview);settings.text.addEventListener('input',syncFontPreview);textWeightSel.addEventListener('change',syncFontPreview);
 
  const textQrBox=el('div');textQrBox.className='extras-editor';
  textQrBox.append(el('h4','LINE Official QR Code (แสดงในส่วนข้อความหน้าเว็บ)'));
@@ -965,6 +990,7 @@ function menuPanel(direct=false){
   const ts=Number.isInteger(s.titleSize)?s.titleSize:100,txs=Number.isInteger(s.textSize)?s.textSize:100;
   titleSizeCtrl.range.value=titleSizeCtrl.num.value=String(ts);
   textSizeCtrl.range.value=textSizeCtrl.num.value=String(txs);
+  syncFontPreview();
   const ex=s.extras||{};
   exPos.value=ex.position==='top'?'top':'bottom';
   exLayout.value=['side','side-reverse','stacked','center'].includes(ex.layout)?ex.layout:'side';
