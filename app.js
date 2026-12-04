@@ -110,7 +110,7 @@ function render(){
  applyTheme(data.theme);
  const brand=brandName(),brandEl=document.querySelector('header .brand');if(brandEl)renderBrandNode(brandEl,brand);
  syncFavicon(data.hero.logo);
- document.title=brand||data.hero.title||'หน้าร้าน';
+ document.title=(data.seo?.enabled&&data.seo.title)||brand||data.hero.title||'หน้าร้าน';
  document.documentElement.style.setProperty('--mobile-cols',String(data.mobile?.columns===1?1:2));
  document.documentElement.style.setProperty('--mobile-nav-size',(data.mobile?.navFontSize??100)+'%');
  document.documentElement.style.setProperty('--mobile-brand-scale',String((data.mobile?.brandFontSize??100)/100));
@@ -523,6 +523,60 @@ function renderMenuPreview(preview,entry){
 function sizeField(form,label,value=100){
  const input=field(form,label+' (%)','number');input.min=40;input.max=300;input.step=1;input.value=value;return input
 }
+function seoPanel(){
+ const saved={enabled:false,title:'',description:'',siteName:'',siteUrl:'',shareImage:'',shareImageAlt:'',verification:'',allowIndexing:true,...data.seo};
+ const form=el('form');form.className='panel seo-editor';panel.append(form);
+ const intro=el('div');intro.className='seo-note';
+ intro.append(el('p','เตรียมข้อมูล SEO ของหน้าแรกไว้ก่อน แล้วเปิดใช้เมื่อพร้อม ช่วยอธิบายเว็บไซต์ให้ Google และแอปแชร์ลิงก์ ไม่ได้รับประกันอันดับหรือการแสดงผลทันที'));
+ intro.append(el('p','เว็บปัจจุบันเป็นหน้าเดียว เมนูย่อยแบบ # เป็นส่วนหนึ่งของหน้าแรก จึงยังไม่มี SEO แยกรายหมวดหรือ URL บริการใหม่'));form.append(intro);
+ const controls={};
+ function section(title,help){const box=el('section');box.className='seo-section';box.append(el('h3',title),el('p',help));form.append(box);return box}
+ function toggle(box,key,title,help){
+  const label=el('label');label.className='seo-toggle';const input=el('input');input.type='checkbox';input.checked=saved[key];controls[key]=input;
+  label.append(input,el('span',title));box.append(label,el('p',help));return input;
+ }
+ function input(box,key,title,help,max,placeholder,multiline=false){
+  const label=el('label',title),control=el(multiline?'textarea':'input');control.id='seo-'+key;control.maxLength=max;control.value=saved[key];control.placeholder=placeholder||'';control.required=false;if(multiline)control.rows=3;else control.type='text';
+  const note=el('p',help);note.id='seo-help-'+key;note.className='seo-help';control.setAttribute('aria-describedby',note.id);label.append(control);box.append(label,note);controls[key]=control;return control;
+ }
+ const status=section('1. สถานะการใช้งาน','ปิดไว้เพื่อเก็บข้อมูลรอใช้งาน หน้าร้านจะใช้ชื่อเดิมและไม่ใช้ค่า SEO ชุดนี้ การปิดสวิตช์นี้ไม่ได้ซ่อนเว็บไซต์จาก Google');
+ toggle(status,'enabled','เปิดใช้ข้อมูล SEO บนหน้าร้าน','เมื่อเปิดและบันทึก ระบบจะแสดงข้อมูลที่ตั้งไว้ใน HTML ของหน้าแรก');
+ const search=section('2. ข้อมูลสำหรับผลค้นหา','เขียนให้ตรงกับบริการจริง ใช้ภาษาอ่านง่าย ไม่ต้องใส่คำค้นซ้ำหลายครั้ง');
+ input(search,'title','ชื่อหน้า (SEO Title)','ใช้เป็นชื่อแท็บและเสนอเป็นหัวข้อผลค้นหา เว้นว่างเพื่อใช้ชื่อร้านเดิม Google อาจเลือกชื่ออื่นให้เหมาะกับคำค้น',120,'รับผลิตเสื้อเชิ้ตยูนิฟอร์ม | ชื่อร้าน');
+ input(search,'description','คำอธิบายหน้า (Meta Description)','สรุปบริการ จุดเด่น และสิ่งที่ลูกค้าจะพบ เว้นว่างเพื่อใช้คำอธิบายหน้าแรก Google อาจเลือกข้อความจากเนื้อหาจริงมาแสดงแทน',320,'รับผลิตเสื้อเชิ้ตพนักงาน เลือกผ้าและปักโลโก้ พร้อมให้คำแนะนำการสั่งทำ',true);
+ const count=el('p');count.className='seo-help';search.append(count);
+ const domain=section('3. ชื่อเว็บไซต์และโดเมนหลัก','กรอกโดเมนที่เชื่อมต่อและใช้งานจริงแล้วเท่านั้น ระบบส่วนนี้ไม่จดโดเมน ไม่แก้ DNS และไม่เปลี่ยนการตั้งค่า Google Login');
+ input(domain,'siteName','ชื่อเว็บไซต์เมื่อแชร์','ชื่อแบรนด์สั้น ๆ สำหรับข้อมูลประกอบการแชร์ลิงก์ เว้นว่างเพื่อใช้ชื่อร้าน',100,'ชื่อร้าน');
+ input(domain,'siteUrl','โดเมนหลัก (Canonical URL)','เช่น https://example.com ไม่ใส่ /admin หรือ #หมวดหมู่ ใช้ระบุหน้าอ้างอิงหลักและสร้าง sitemap หากยังไม่จดโดเมนให้เว้นว่าง',300,'https://example.com');
+ const share=section('4. รูปเวลาแชร์ลิงก์','ใช้กับตัวอย่างลิงก์ใน Facebook, LINE และแอปที่รองรับ แนะนำภาพแนวนอนประมาณ 1200 × 630 พิกเซล แอปอาจเก็บภาพเดิมไว้ระยะหนึ่ง');
+ input(share,'shareImage','URL รูปสำหรับแชร์','เลือกจากคลังด้านล่างหรือใส่ URL HTTPS ที่เปิดดูได้สาธารณะ หากเว้นว่างระบบจะไม่กำหนดรูปแชร์',1500,'https://example.com/share.jpg');
+ const pickLabel=el('label','เลือกรูปจากคลังร้าน'),pick=el('select');pick.append(el('option','เลือกรูปเพื่อใส่ URL ด้านบน'));pick.options[0].value='';
+ const seen=new Set();for(const item of [...(data.slides||[]).map(s=>({src:s.image,label:s.name})),...(data.sections||[]).flatMap(s=>(s.images||[]).map((im,i)=>({src:im.src,label:s.name+' · '+(im.caption||'รูป '+(i+1))})))]){
+  if(!item.src||seen.has(item.src))continue;seen.add(item.src);const o=el('option',item.label||item.src);o.value=item.src;pick.append(o);
+ }
+ pick.onchange=()=>{if(pick.value){controls.shareImage.value=pick.value;update()}};pickLabel.append(pick);share.append(pickLabel);
+ input(share,'shareImageAlt','คำอธิบายรูปแชร์','อธิบายสิ่งที่เห็นในภาพ เช่น เสื้อเชิ้ตพนักงานสีฟ้าปักโลโก้ ไม่ต้องยัดคำค้น ช่องนี้ไม่เปลี่ยนคำบรรยายรูปในคลัง',200,'เสื้อเชิ้ตยูนิฟอร์มตัวอย่างของร้าน');
+ const discovery=section('5. การค้นพบเว็บไซต์','การอนุญาตให้ค้นหาเป็นการอนุญาตให้เครื่องมือค้นหาจัดทำดัชนี ต้องมีเนื้อหาที่ดีและรอการประมวลผลด้วย');
+ toggle(discovery,'allowIndexing','อนุญาตให้เครื่องมือค้นหาจัดทำดัชนีหน้าแรก','ถ้าเอาเครื่องหมายออกและเปิดใช้ SEO ระบบจะส่ง noindex ซึ่งอาจทำให้หน้าแรกหายจากผลค้นหา ไม่ใช่ระบบป้องกันข้อมูลลับ หลังบ้านยังต้องล็อกอินเสมอ');
+ input(discovery,'verification','รหัสยืนยัน Google Search Console (ไม่บังคับ)','สำหรับวิธี HTML tag ของ URL-prefix property ให้วางเฉพาะค่า content ไม่ต้องวาง <meta> ทั้งแท็ก หากใช้ Domain property ต้องยืนยัน DNS กับผู้ให้บริการโดเมนแทน ไม่ต้องใส่ช่องนี้',200,'รหัสจาก Google Search Console');
+ const sitemapNote=el('p');discovery.append(sitemapNote);
+ const resources=el('p');for(const [title,url] of [['เปิด robots.txt','/robots.txt'],['เปิด sitemap.xml','/sitemap.xml'],['Google Search Console','https://search.google.com/search-console']]){const a=el('a',title);a.href=url;a.target='_blank';a.rel='noopener noreferrer';resources.append(a,document.createTextNode(' · '))}discovery.append(resources);
+ const preview=section('ตัวอย่างผลค้นหา','เป็นตัวอย่างจากข้อมูลที่กำลังกรอก ยังไม่ใช่ผลจริงของ Google และจะยังไม่เปลี่ยนข้อมูลจนกดบันทึก');
+ const previewUrl=el('p'),previewTitle=el('h3'),previewDesc=el('p'),warning=el('p');previewTitle.className='seo-preview-title';preview.append(previewUrl,previewTitle,previewDesc,warning);
+ function update(){
+  previewUrl.textContent=controls.siteUrl.value.trim()||location.origin;
+  previewTitle.textContent=controls.title.value.trim()||brandName()||data.hero.title||'หน้าร้าน';
+  previewDesc.textContent=controls.description.value.trim()||data.hero.description||'';
+  count.textContent='ชื่อหน้า '+controls.title.value.length+'/120 ตัวอักษร · คำอธิบาย '+controls.description.value.length+'/320 ตัวอักษร (ขีดจำกัดของแบบฟอร์ม ไม่ใช่เกณฑ์อันดับ Google)';
+  warning.textContent=!controls.enabled.checked?'สถานะหลังบันทึก: เตรียมข้อมูลไว้ ยังไม่นำไปใช้':!controls.allowIndexing.checked?'คำเตือน: เปิดใช้ noindex — หน้าแรกอาจถูกนำออกจากผลค้นหา':'สถานะหลังบันทึก: เปิดใช้ SEO และอนุญาตการค้นหา';
+  warning.className=controls.enabled.checked&&!controls.allowIndexing.checked?'error':'';
+  sitemapNote.textContent=controls.enabled.checked&&controls.allowIndexing.checked&&controls.siteUrl.value.trim()?'หลังบันทึก sitemap จะมี URL หน้าแรก 1 หน้า ไม่รวมหลังบ้านหรือเมนู #':'sitemap จะพร้อมเมื่อเปิดใช้ SEO อนุญาตการค้นหา และกรอกโดเมนหลักแล้ว';
+ }
+ form.addEventListener('input',update);update();
+ const save=el('button','บันทึกการตั้งค่า SEO');save.type='submit';form.append(save);
+ form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await mutate('seo',Object.fromEntries(Object.entries(controls).map(([key,node])=>[key,node.type==='checkbox'?node.checked:node.value.trim()])),'seo')}catch(error){$('msg').textContent=error.message;save.disabled=false}};
+}
+
 function footerPanel(){
  const form=el('form');form.className='panel';panel.append(form);
  const name=field(form,'ชื่อร้านในส่วนท้าย','text');name.required=false;name.maxLength=120;name.value=data.footer.name;
@@ -1263,7 +1317,7 @@ function themePanel(){
 const adminGroups=[
  ['ภาพรวม',[['dashboard','สรุปยอดผู้เข้าชม']]],
  ['คลังรูปตามหมวด',[]],
- ['หน้าร้าน',[['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
+ ['หน้าร้าน',[['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['seo','SEO และการค้นหา'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
  ['ดูแลระบบ',[['users','ผู้ใช้งาน'],['trash','ถังขยะ'],['history','ประวัติการแก้ไข']]]
 ];
 function renderNavigation(){
@@ -1295,7 +1349,7 @@ function admin(mode='menus'){
   openPanel(active.textContent);document.title=[active.textContent,brandName()].filter(Boolean).join(' · ');
   if(location.hash!=='#'+mode)history.replaceState(null,'','#'+mode)
   if(mode.startsWith('menu-')){selectedMenuId=mode.slice(5);return menuPanel(true)}
- }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['dashboard','สรุปยอดผู้เข้าชม'],['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='dashboard')return dashboardPanel();if(mode==='theme')return themePanel();if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='desktop')return desktopPanel();if(mode==='mobile')return mobilePanel();if(mode==='menus')return menuPanel();if(['users','history','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
+ }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['dashboard','สรุปยอดผู้เข้าชม'],['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['seo','SEO และการค้นหา'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='dashboard')return dashboardPanel();if(mode==='theme')return themePanel();if(mode==='seo')return seoPanel();if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='desktop')return desktopPanel();if(mode==='mobile')return mobilePanel();if(mode==='menus')return menuPanel();if(['users','history','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
 if(mode==='category'){const name=field(f,'ชื่อหมวดหมู่','text');name.maxLength=80;payload=()=>({name:name.value})}
 if(mode==='product'){const name=field(f,'ชื่อรุ่นเสื้อ','text'),category=field(f,'หมวดหมู่','',data.categories),price=priceField(f),file=fileField(f);name.maxLength=80;payload=async()=>({name:name.value,category:category.value,price:price.value===''?null:price.valueAsNumber,image:await readFile(file)})}
 if(mode==='photo'){const item=field(f,'เพิ่มรูปให้สินค้า','',data.products.map(p=>p.name));const file=fileField(f);payload=async()=>({id:data.products[item.selectedIndex].id,image:await readFile(file)})}
@@ -1707,7 +1761,7 @@ function slidePanel(){
  };
 }
 const roles={owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม',remove:'ลบสิทธิ์'};
-const actions={'empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',theme:'แก้ไขธีมและฟอนต์เว็บไซต์',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
+const actions={seo:'แก้ไขการตั้งค่า SEO','empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',theme:'แก้ไขธีมและฟอนต์เว็บไซต์',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
 async function loadManagement(mode,area){
  const r=await fetch('/api/'+mode,{cache:'no-store'});if(!r.ok)throw Error(await r.text());const rows=await r.json();
  if(mode==='trash'){
