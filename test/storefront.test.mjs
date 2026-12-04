@@ -370,3 +370,31 @@ test('theme settings validate Thai fonts and hex colors, persist, and render SSR
   assert.match(html, /family=Prompt:wght@400;500;600;700/);
   assert.match(html, /--bg:#f6f8fb;--hero-bg:#e3eaf4/);
 });
+
+test('slide-sizes supports portrait/landscape orientation, custom width/height, fit mode, and validation', async () => {
+  const objects = new Map();
+  const bucket = {
+    list: async ({prefix}) => ({objects: [...objects.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key}))}),
+    get: async key => objects.get(key) || null,
+    put: async (key, data) => { objects.set(key, {body: data, json: async () => JSON.parse(data)}); },
+  };
+  const owner = {userId: 'owner-1', email: 'owner@example.com', owner: 'owner@example.com'};
+  const postSizes = body => handle(new Request('https://store.example/api/slide-sizes', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Origin: 'https://store.example'},
+    body: JSON.stringify(body),
+  }), bucket, asset, owner);
+
+  assert.equal((await postSizes({home: 100, galleries: 100, orientation: 'portrait', width: 80, height: 280})).status, 400);
+  assert.equal((await postSizes({home: 100, galleries: 100, orientation: 'diagonal', width: 210, height: 280})).status, 400);
+  assert.equal((await postSizes({home: 100, galleries: 100, orientation: 'portrait', width: 210, height: 320, fit: 'stretch'})).status, 400);
+  assert.equal((await postSizes({home: 115, galleries: 105, orientation: 'portrait', width: 210, height: 320, fit: 'contain'})).status, 201);
+
+  const catalog = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  assert.deepEqual(catalog.slideSizes, {home: 115, galleries: 105, orientation: 'portrait', width: 210, height: 320, fit: 'contain'});
+
+  // Partial update without width/height/fit preserves previously saved dimensions
+  assert.equal((await postSizes({home: 120, galleries: 100})).status, 201);
+  const afterPartial = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
+  assert.deepEqual(afterPartial.slideSizes, {home: 120, galleries: 100, orientation: 'portrait', width: 210, height: 320, fit: 'contain'});
+});
