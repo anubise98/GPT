@@ -364,7 +364,20 @@ test('theme settings validate Thai fonts and hex colors, persist, and render SSR
   assert.equal((await postTheme(valid)).status, 201);
 
   const catalog = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
-  assert.deepEqual(catalog.theme, valid);
+  assert.deepEqual(catalog.theme, {...valid,menuIntensity:100,submenuIntensity:100});
+  for(const value of [-1,101,1.5,'50',null]){
+    assert.equal((await postTheme({...valid,menuIntensity:value})).status,400);
+    assert.equal((await postTheme({...valid,submenuIntensity:value})).status,400);
+  }
+  assert.equal((await postTheme({...valid,menuIntensity:0,submenuIntensity:100})).status,201);
+  const saved=await (await handle(new Request('https://store.example/api/catalog'),bucket,asset)).json();
+  assert.equal(saved.theme.menuIntensity,0);
+  assert.equal(saved.theme.submenuIntensity,100);
+  const menuPage=await (await handle(new Request('https://store.example/'),bucket,async()=>new Response('{{themeStyle}}'))).text();
+  assert.match(menuPage,/--menu-bg:#ffffff;--menu-ink:#111820;--submenu-bg:#17345c;--submenu-ink:#ffffff/);
+  assert.equal((await postTheme(valid)).status,201);
+  const preserved=await (await handle(new Request('https://store.example/api/catalog'),bucket,asset)).json();
+  assert.equal(preserved.theme.menuIntensity,0);
 
   const html = await (await handle(new Request('https://store.example/'), bucket, async p => new Response(p === '/index.html' ? '{{fontUrl}}{{themeStyle}}' : p))).text();
   assert.match(html, /family=Prompt:wght@400;500;600;700/);
@@ -429,7 +442,7 @@ test('section-content validates and persists titleSize and textSize for sections
 test('dropdown items highlight with theme primary on hover and admin shows live font-size preview', async () => {
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /#menuLinks \.top-submenu a:is\(:hover,:focus-visible,:active\)[^{]*\{background:var\(--primary,#163444\);color:var\(--primary-ink,#fff\)\}/);
+  assert.match(html, /#menuLinks \.top-submenu a:is\(:hover,:focus-visible,:active\)[^{]*\{background:var\(--submenu-bg,var\(--primary,#163444\)\);color:var\(--submenu-ink,#fff\)\}/);
   const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
   assert.match(app, /font-size-preview/);
   assert.match(app, /function syncFontPreview\(\)/);

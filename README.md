@@ -73,3 +73,6 @@ node --test test/*.mjs
 ทดสอบด้วย node build.mjs และ node --test ครอบคลุมข้อมูลเดิม โหมดเตรียมข้อมูล metadata การป้องกัน HTML injection สิทธิ์การแก้ไข และการเก็บข้อมูลหลังสร้าง checkpoint
 
 อ้างอิง: [ชื่อหน้าใน Google](https://developers.google.com/search/docs/appearance/title-link) · [คำอธิบายผลค้นหา](https://developers.google.com/search/docs/appearance/snippet)
+
+### ความเข้มแท็บเมนู
+หลังบ้าน > ธีมและฟอนต์เว็บไซต์ ปรับเมนูหลักและเมนูย่อยแยกกันได้ 0–100% พร้อมตัวอย่างก่อนบันทึก เมนูย่อยใช้สีเมื่อชี้หรือเลือก ค่าเริ่มต้น 100% คงสีเดิม ระบบเลือกสีข้อความตามความสว่างพื้นหลัง โดยไม่เปลี่ยนสีปุ่มอื่น
