@@ -47,7 +47,7 @@ function expandState(rows){
 }
 const retentionMs=30*86400000;
 const allowedThaiFonts=['IBM Plex Sans Thai','Prompt','Kanit','Noto Sans Thai','Sarabun','Mitr','Anuphan','Chakra Petch'];
-const defaultTheme={preset:'sage',font:'IBM Plex Sans Thai',bg:'#fafaf6',heroBg:'#e6ebdf',heroEnd:'#d6e0d9',surface:'#ffffff',primary:'#163444',primaryInk:'#ffffff',ink:'#152e3b',border:'#cbd1cb'};
+const defaultTheme={menuIntensity:100,submenuIntensity:100,preset:'sage',font:'IBM Plex Sans Thai',bg:'#fafaf6',heroBg:'#e6ebdf',heroEnd:'#d6e0d9',surface:'#ffffff',primary:'#163444',primaryInk:'#ffffff',ink:'#152e3b',border:'#cbd1cb'};
 function records(rows,trash=new Map()){
  let slideSizes={home:100,galleries:100,orientation:'landscape',width:280,height:210,fit:'cover'};
  let mobile={sizes:null,slideHome:null,columns:2,navSingleLine:false,navInlineBrand:false,navFontSize:100,brandFontSize:100};
@@ -368,13 +368,24 @@ async function readVisitStats(bucket,db,now=Date.now()){
   series:{daily,weekly,monthly,yearly}
  }
 }
+
+function menuTabColors(theme,key){
+ const value=Number.isInteger(theme[key])?Math.max(0,Math.min(100,theme[key])):100;
+ const channels=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+ const base=channels(theme.primary),surface=channels(theme.surface);
+ const rgb=base.map((v,i)=>Math.round(v*value/100+surface[i]*(1-value/100)));
+ const bg='#'+rgb.map(v=>v.toString(16).padStart(2,'0')).join('');
+ const lum=rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+ return {bg,ink:lum>.179?'#111820':'#ffffff'};
+}
 async function storefront(bucket,assets,db,requestUrl){
  const [template,{catalog},totalViews]=await Promise.all([assets('/index.html').then(page=>page.text()),publicSnapshot(bucket),readTotalViews(bucket,db)]);
  const {hero,footer,sections,slideSizes,mobile,theme:rawTheme,slides}=catalog;
  const theme={...defaultTheme,...rawTheme};
  const fontName=allowedThaiFonts.includes(theme.font)?theme.font:defaultTheme.font;
  const fontUrl='https://fonts.googleapis.com/css2?family='+encodeURIComponent(fontName).replace(/%20/g,'+')+':wght@400;500;600;700&display=swap';
- const themeStyle='<style id="siteTheme">:root{--font-sans:"'+fontName+'",system-ui,-apple-system,sans-serif;--bg:'+theme.bg+';--hero-bg:'+theme.heroBg+';--hero-end:'+theme.heroEnd+';--surface:'+theme.surface+';--primary:'+theme.primary+';--primary-ink:'+theme.primaryInk+';--ink:'+theme.ink+';--border:'+theme.border+'}</style>';
+ const menuColors=menuTabColors(theme,'menuIntensity'),submenuColors=menuTabColors(theme,'submenuIntensity');
+ const themeStyle='<style id="siteTheme">:root{--font-sans:"'+fontName+'",system-ui,-apple-system,sans-serif;--bg:'+theme.bg+';--hero-bg:'+theme.heroBg+';--hero-end:'+theme.heroEnd+';--surface:'+theme.surface+';--primary:'+theme.primary+';--primary-ink:'+theme.primaryInk+';--ink:'+theme.ink+';--border:'+theme.border+';--menu-bg:'+menuColors.bg+';--menu-ink:'+menuColors.ink+';--submenu-bg:'+submenuColors.bg+';--submenu-ink:'+submenuColors.ink+'}</style>';
  const roots=sections.filter(item=>!item.parentId);
  const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const anchor=item=>'#'+escape(item.anchor||'gallery-'+item.id);
@@ -571,7 +582,10 @@ async function routeRequest(req,bucket,assets,context={}){
   const preset=typeof data.preset==='string'&&data.preset.trim().length<=40?data.preset.trim():'custom';
   const colorKeys=['bg','heroBg','heroEnd','surface','primary','primaryInk','ink','border'];
   if(colorKeys.some(k=>!hex(data[k])))return reply('กรุณาระบุรหัสสีแบบ Hex ให้ถูกต้อง เช่น #fafaf6',400);
-  row={kind,theme:{preset,font,...Object.fromEntries(colorKeys.map(k=>[k,data[k].trim().toLowerCase()]))}};description='ธีมและฟอนต์ · '+font
+  const intensityKeys=['menuIntensity','submenuIntensity'];
+  const intensities=Object.fromEntries(intensityKeys.map(k=>[k,data[k]===undefined?(catalog.theme[k]??100):data[k]]));
+  if(Object.values(intensities).some(v=>!Number.isInteger(v)||v<0||v>100))return reply('ความเข้มเมนูต้องเป็นตัวเลขระหว่าง 0 ถึง 100',400);
+  row={kind,theme:{preset,font,...intensities,...Object.fromEntries(colorKeys.map(k=>[k,data[k].trim().toLowerCase()]))}};description='ธีมและฟอนต์ · '+font
  }else if(kind==='slide-sizes'){
   if(!validScale(data.home)||!validScale(data.galleries))return reply('เลือกขนาดระหว่าง 40 ถึง 300%',400);
   const validDim=v=>Number.isInteger(v)&&v>=120&&v<=640;

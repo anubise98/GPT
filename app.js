@@ -91,6 +91,16 @@ function loadGoogleFont(fontName){
  if(!link){link=el('link');link.id='dynamicThemeFont';link.rel='stylesheet';document.head.append(link)}
  if(link.href!==href){link.media='all';link.href=href}
 }
+
+function menuTabColors(theme,key){
+ const value=Number.isInteger(theme[key])?Math.max(0,Math.min(100,theme[key])):100;
+ const channels=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+ const base=channels(theme.primary),surface=channels(theme.surface);
+ const rgb=base.map((v,i)=>Math.round(v*value/100+surface[i]*(1-value/100)));
+ const bg='#'+rgb.map(v=>v.toString(16).padStart(2,'0')).join('');
+ const lum=rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+ return {bg,ink:lum>.179?'#111820':'#ffffff'};
+}
 function applyTheme(t){
  const theme={...themePresets[0],...(t||{})};
  loadGoogleFont(theme.font);
@@ -104,6 +114,7 @@ function applyTheme(t){
  root.setProperty('--primary-ink',theme.primaryInk||'#ffffff');
  root.setProperty('--ink',theme.ink);
  root.setProperty('--border',theme.border);
+ for(const [key,prefix] of [['menuIntensity','menu'],['submenuIntensity','submenu']]){const c=menuTabColors(theme,key);root.setProperty('--'+prefix+'-bg',c.bg);root.setProperty('--'+prefix+'-ink',c.ink)}
 }
 async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';syncFavicon(data.hero.logo);if(workspace){renderBrandNode($('adminBrand'),brandName())}else{render();renderHero();renderSections();trackVisit()}}
 function render(){
@@ -1245,12 +1256,25 @@ function themePanel(){
   colorInputs[key]={picker,code}
  }
 
+
+ form.append(el('h3','ความอ่อน–เข้มของแท็บเมนู'),el('p','เลื่อนไปทางซ้ายเพื่อให้พื้นหลังอ่อนลง หรือทางขวาเพื่อให้เข้มขึ้น โดยไม่เปลี่ยนสีปุ่มอื่น เมนูย่อยใช้สีนี้เมื่อชี้หรือเลือกเมนู'));
+ const intensityInputs={};
+ for(const [key,title] of [['menuIntensity','เมนูหลักด้านบน'],['submenuIntensity','เมนูย่อยเมื่อชี้หรือเลือก']]){
+  const label=el('label',title),range=el('input'),value=el('output');
+  range.type='range';range.min='0';range.max='100';range.step='1';range.value=cur[key]??100;range.style.width='100%';
+  range.id='theme-'+key;label.htmlFor=range.id;value.htmlFor=range.id;value.textContent=range.value+'%';
+  range.oninput=()=>{value.textContent=range.value+'%';syncPreview()};
+  label.append(range,value,el('small','  0% อ่อนที่สุด — 100% สีหลักเต็มความเข้ม'));form.append(label);intensityInputs[key]=range;
+ }
  const previewTitle=el('h3','ตัวอย่างหน้าเว็บจริง');
  const previewBox=el('div');previewBox.className='theme-preview-box';
  const pNav=el('div');pNav.className='theme-preview-nav';
  const pBrand=el('strong');renderBrandNode(pBrand,brandName()||'Shirt-Uniform');
  const pLinks=el('span','ผลงานของเรา · ผ้าตัดเสื้อ · ติดต่อสอบถาม');pLinks.style.fontSize='.88rem';
  pNav.append(pBrand,pLinks);
+ const pMenu=el('span','ผ้าตัดเสื้อ'),pSubmenu=el('span','ผ้าสีพื้น · เมนูย่อยที่เลือก');
+ for(const item of [pMenu,pSubmenu]){item.style.cssText='display:inline-block;padding:8px 16px;border-radius:12px;margin:6px;font-size:1rem'}
+ pLinks.replaceChildren(pMenu,pSubmenu);
  const pHero=el('div');pHero.className='theme-preview-hero';
  const pEyebrow=el('small',data.hero.eyebrow||'UNIFORM STUDIO');
  const pH3=el('h3',data.hero.title||'เสื้อเชิ้ตทำงานสำหรับทีมคุณ');
@@ -1269,7 +1293,7 @@ function themePanel(){
  function currentDraft(){
   const p=themePresets.find(x=>x.id===selectedPreset);
   const vals=Object.fromEntries(Object.entries(colorInputs).map(([k,o])=>[k,o.picker.value]));
-  return {preset:selectedPreset,font:fontSel.value,...vals,primaryInk:p?p.primaryInk:contrastInk(vals.primary)}
+  return {preset:selectedPreset,font:fontSel.value,...vals,...Object.fromEntries(Object.entries(intensityInputs).map(([k,v])=>[k,Number(v.value)])),primaryInk:p?p.primaryInk:contrastInk(vals.primary)}
  }
  function syncPreview(){
   const d=currentDraft();
@@ -1278,6 +1302,7 @@ function themePanel(){
   previewBox.style.fontFamily='"'+d.font+'",system-ui,sans-serif';
   previewBox.style.background=d.bg;previewBox.style.color=d.ink;
   pNav.style.background=d.bg;pNav.style.borderColor=d.border;
+  for(const [node,key] of [[pMenu,'menuIntensity'],[pSubmenu,'submenuIntensity']]){const c=menuTabColors(d,key);node.style.background=c.bg;node.style.color=c.ink}
   pHero.style.background='linear-gradient(180deg,'+d.heroBg+','+d.heroEnd+')';
   pBtn.style.background=d.primary;pBtn.style.color=d.primaryInk;
   pCards.style.background=d.bg;
@@ -1302,6 +1327,7 @@ function themePanel(){
  const save=el('button','บันทึกธีมและฟอนต์');
  const reset=btn('คืนค่าธีมเริ่มต้น',()=>{
   const def=themePresets[0];selectedPreset=def.id;fontSel.value='IBM Plex Sans Thai';
+  for(const input of Object.values(intensityInputs)){input.value=100;input.nextElementSibling.textContent='100%'}
   for(const [k,o] of Object.entries(colorInputs)){o.picker.value=def[k];o.code.textContent=def[k]}
   syncPreview()
  });
