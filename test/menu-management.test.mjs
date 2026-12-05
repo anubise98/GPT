@@ -51,3 +51,18 @@ test('menu ordering and lock APIs require admin and same origin',async()=>{
   assert.equal((await f.post(kind,body,undefined,'https://other.example')).status,403);
  }
 });
+
+test('text decoration persists, can be cleared, and is escaped through typed SSR styles',async()=>{
+ const f=fixture(),c=await f.catalog(),id=c.sections[0].id;
+ assert.equal((await f.post('section-content',{id,layout:'text',text:'Styled',textWeight:'bold',textItalic:true,textUnderline:true})).status,201);
+ let s=(await f.catalog()).sections.find(s=>s.id===id);assert.equal(s.textItalic,true);assert.equal(s.textUnderline,true);
+ assert.equal((await f.post('section-content',{id,layout:'text',text:'Plain',textWeight:'normal',textItalic:false,textUnderline:false})).status,201);
+ s=(await f.catalog()).sections.find(s=>s.id===id);assert.equal(s.textItalic,false);assert.equal(s.textUnderline,false);
+ assert.equal((await f.post('section-content',{id,layout:'text',text:'Bad',textItalic:'italic'})).status,400);
+ const decorations=Object.fromEntries(['eyebrow','title','description','button'].map(k=>[k,{italic:true,underline:true}]));
+ assert.equal((await f.post('hero',{...c.hero,decorations})).status,201);
+ const html=await (await handle(new Request('https://store.example/'),f.bucket,async()=>new Response('{{hero}}'))).text();
+ assert.match(html,/font-style:italic;text-decoration:underline/);
+ assert.deepEqual((await f.catalog()).hero.decorations,decorations);
+ assert.equal((await f.post('hero',{...c.hero,decorations:{title:{italic:'x',underline:true}}})).status,400);
+});
