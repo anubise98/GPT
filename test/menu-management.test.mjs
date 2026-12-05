@@ -1,0 +1,53 @@
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {handle} from '../handler.mjs';
+function fixture(){
+ const objects=new Map(),owner={userId:'owner',email:'owner@example.com',owner:'owner@example.com'};
+ const bucket={list:async({prefix})=>({objects:[...objects.keys()].filter(k=>k.startsWith(prefix)).sort().map(key=>({key}))}),get:async key=>objects.get(key)||null,put:async(key,value)=>objects.set(key,{json:async()=>JSON.parse(value)})};
+ const assets=async()=>new Response('{{links}}<script>{{catalog}}</script>');
+ const catalog=async()=> (await handle(new Request('https://store.example/api/catalog'),bucket,assets)).json();
+ const post=async(kind,body,auth=owner,origin='https://store.example')=>{
+  await new Promise(resolve=>setTimeout(resolve,2));
+  return handle(new Request('https://store.example/api/'+kind,{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(body)}),bucket,assets,auth);
+ };
+ return {bucket,assets,catalog,post};
+}
+test('menu order survives editing, adding, and maintenance checkpoints',async()=>{
+ const f=fixture(),previous=(await f.catalog()).sections.map(s=>s.id),ids=[...previous].reverse();
+ assert.equal((await f.post('section-order',{ids,previous})).status,201);
+ assert.equal((await f.post('section-content',{id:ids[0],name:'Updated',layout:'text',text:'New content'})).status,201);
+ assert.deepEqual((await f.catalog()).sections.map(s=>s.id),ids);
+ assert.equal((await f.post('section-order',{ids:previous,previous})).status,409);
+ assert.equal((await f.post('section-order',{ids:[ids[0],ids[0]],previous:ids})).status,409);
+ assert.equal((await f.post('section',{name:'New menu'})).status,201);
+ const c=await f.catalog();assert.deepEqual(c.sections.slice(0,3).map(s=>s.id),ids);
+ const html=await (await handle(new Request('https://store.example/'),f.bucket,f.assets)).text();
+ assert.ok(html.indexOf('Updated')<html.indexOf(c.sections[1].name));
+ const checkpoint={list:async()=>({objects:[{key:'records/1~state'}]}),get:async()=>({json:async()=>({kind:'state',catalog:c,trash:[],ledger:[]})})};
+ const reloaded=await (await handle(new Request('https://store.example/api/catalog'),checkpoint,f.assets)).json();
+ assert.deepEqual(reloaded.sections.map(s=>s.id),c.sections.map(s=>s.id));
+});
+test('submenu order and locks are independent; locked descendants block parent deletion',async()=>{
+ const f=fixture(),root=(await f.catalog()).sections[0];
+ for(const name of ['A','B'])assert.equal((await f.post('section',{parentId:root.id,name})).status,201);
+ const previous=(await f.catalog()).sections.filter(s=>s.parentId===root.id).map(s=>s.id),ids=[...previous].reverse();
+ assert.equal((await f.post('section-order',{parentId:root.id,ids,previous})).status,201);
+ assert.deepEqual((await f.catalog()).sections.filter(s=>s.parentId===root.id).map(s=>s.id),ids);
+ assert.equal((await f.post('section-lock',{id:root.id,locked:'true'})).status,400);
+ assert.equal((await f.post('section-lock',{id:root.id,locked:true})).status,201);
+ for(const [kind,body] of [['section-content',{layout:'text',text:'blocked'}],['section-photo',{}],['section-photo-order',{images:[]}],['photo-detail',{detail:'blocked'}],['remove',{target:'section'}],['remove',{target:'section-photo'}],['remove',{target:'section-photos'}]])
+  assert.equal((await f.post(kind,{id:root.id,...body})).status,423,kind);
+ assert.equal((await f.post('section-content',{id:ids[0],layout:'text',text:'child allowed'})).status,201);
+ assert.equal((await f.post('section-lock',{id:root.id,locked:false})).status,201);
+ assert.equal((await f.post('section-lock',{id:ids[0],locked:true})).status,201);
+ assert.equal((await f.post('remove',{target:'section',id:root.id})).status,423);
+ assert.equal((await f.post('section-content',{id:root.id,layout:'text',text:'allowed'})).status,201);
+});
+test('menu ordering and lock APIs require admin and same origin',async()=>{
+ const f=fixture(),ids=(await f.catalog()).sections.map(s=>s.id);
+ for(const [kind,body] of [['section-lock',{id:ids[0],locked:true}],['section-order',{ids,previous:ids}]]){
+  assert.ok([401,403].includes((await f.post(kind,body,{})).status));
+  assert.equal((await f.post(kind,body,undefined,'https://other.example')).status,403);
+ }
+});
