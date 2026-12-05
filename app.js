@@ -346,8 +346,7 @@ function detailField(container,value=''){
 }
 function renderMenuPreview(preview,entry){
  preview.replaceChildren(el('h3',entry.name));
- const children=data.sections.filter(s=>s.parentId===entry.id);
- for(const item of [entry,...children]){
+ for(const item of [entry]){
   if(item.parentId&&item!==entry)preview.append(el('h4',item.name));
   if(item.text){const detail=el('p',item.text);detail.className='request-detail';preview.append(detail)}
   if(item.locked){
@@ -972,10 +971,32 @@ function menuPanel(direct=false){
 
  const manageWrap=el('div');manageWrap.className='panel';areas.manage.append(manageWrap);
  if(direct)panel.insertBefore(manageWrap,create);
- const selected=field(manageWrap,'เลือกเมนูที่ต้องการจัดการ','',labels);
+ const selected=el('select');for(const label of labels)selected.append(el('option',label));
+ const rootPicker=field(manageWrap,'เลือกหัวข้อใหญ่','',roots.map(s=>s.name));
+ const subnav=el('div');subnav.className='category-tabs';subnav.setAttribute('role','group');subnav.setAttribute('aria-label','เลือกหมวดที่ต้องการจัดการ');
+ const activeCategory=el('p');activeCategory.className='category-target';activeCategory.setAttribute('aria-live','polite');
+ manageWrap.append(subnav,activeCategory);
+ function syncCategoryTabs(){
+  const s=current(),root=roots.find(r=>r.id===(s.parentId||s.id));
+  rootPicker.selectedIndex=roots.indexOf(root);subnav.replaceChildren();
+  const children=entries.filter(c=>c.parentId===root.id);
+  for(const item of [root,...children]){
+   const b=btn((item.id===root.id?'เนื้อหาเมนูหลัก':item.name)+' ('+item.images.length+')'+(item.locked?' 🔒':''),()=>{
+    if(selected.disabled)return;
+    selected.selectedIndex=entries.indexOf(item);selected.onchange();
+    subnav.querySelector('[aria-pressed="true"]')?.focus();
+   });
+   b.setAttribute('aria-pressed',String(item.id===s.id));b.disabled=selected.disabled;subnav.append(b);
+  }
+  activeCategory.textContent='กำลังจัดการ: '+labels[selected.selectedIndex];
+ }
+ rootPicker.onchange=()=>{
+  const root=roots[rootPicker.selectedIndex],target=entries.find(s=>s.parentId===root.id)||root;
+  selected.selectedIndex=entries.indexOf(target);selected.onchange();
+ };
  const current=()=>entries[selected.selectedIndex];
  const portfolio=roots.find(s=>s.order===0||s.id==='portfolio'||s.name==='ผลงานของเรา');
- const initial=entries.find(s=>s.id===selectedMenuId)||portfolio||entries[0];
+ const initial=entries.find(s=>s.id===selectedMenuId)||entries.find(s=>s.parentId===portfolio?.id)||portfolio||entries[0];
  selected.selectedIndex=entries.indexOf(initial);
 
 
@@ -1119,7 +1140,8 @@ function menuPanel(direct=false){
 
  const form=el('form');form.className='panel batch-upload';manageWrap.append(form);
  form.append(el('h3','เพิ่มรูปในหมวด'));
- const menu=field(form,'หมวดปลายทาง','',labels);
+ const menu=field(form,'หมวดปลายทาง','',labels);menu.parentElement.hidden=true;menu.parentElement.style.display='none';
+ const uploadTarget=el('p');uploadTarget.className='category-target';form.append(uploadTarget);
 
  let activeMenuTab='photos';
  function setMenuTab(tab){
@@ -1135,15 +1157,14 @@ function menuPanel(direct=false){
  let uploadReady=false;
  selected.onchange=()=>{
   if(uploadReady&&current().id!==selectedMenuId&&queue.length){
-   if(queue.some(row=>!row.done)&&!confirm('มีรูปที่ยังไม่อัปโหลด ต้องการล้างรายการก่อนเปลี่ยนหมวดหรือไม่?')){selected.selectedIndex=entries.findIndex(s=>s.id===selectedMenuId);menu.selectedIndex=selected.selectedIndex;return}
+   if(queue.some(row=>!row.done)&&!confirm('มีรูปที่ยังไม่อัปโหลด ต้องการล้างรายการก่อนเปลี่ยนหมวดหรือไม่?')){selected.selectedIndex=entries.findIndex(s=>s.id===selectedMenuId);menu.selectedIndex=selected.selectedIndex;syncCategoryTabs();return}
    queue.splice(0);list.replaceChildren();summary.textContent='';
   }
-  const s=current();selectedMenuId=s.id;menu.selectedIndex=selected.selectedIndex;renderMenuPreview(preview,s);
+  const s=current();selectedMenuId=s.id;menu.selectedIndex=selected.selectedIndex;syncCategoryTabs();uploadTarget.textContent='อัปโหลดไปที่: '+labels[selected.selectedIndex];renderMenuPreview(preview,s);
   lockStatus.textContent=(s.locked?'🔒 ปิดการแก้ไข: ':'เปิดการแก้ไข: ')+labels[selected.selectedIndex];lockButton.textContent=s.locked?'เปิดการแก้ไขเมนูนี้':'ปิดการแก้ไขเมนูนี้';
   edit.inert=!!s.locked;edit.style.opacity=s.locked?'.55':'';
   form.dataset.locked=String(!!s.locked);
-  const childCount=data.sections.filter(c=>c.parentId===s.id).reduce((sum,c)=>sum+c.images.length,0);
-  const totalPhotos=s.images.length+childCount;
+  const totalPhotos=s.images.length;
   tabPhotosBtn.textContent='จัดการรูปภาพ ('+totalPhotos+' รูป)';
   const showMasterExtras=isContactSection(s)||hasExtrasData(s);
   textQrBox.hidden=!showMasterExtras;
@@ -1204,6 +1225,7 @@ function menuPanel(direct=false){
   const pending=queue.filter(row=>!row.done).length;
   send.textContent='อัปโหลด '+pending+' รูป';send.disabled=busy||!pending||current().locked;
   for(const control of [picker,menu,selected,common,fill])control.disabled=busy||(current().locked&&![menu,selected].includes(control));
+  rootPicker.disabled=busy;for(const b of subnav.querySelectorAll('button'))b.disabled=busy;
   for(const row of queue){row.retry.disabled=busy;row.remove.disabled=busy;row.detail.disabled=busy||row.done;row.caption.disabled=busy||row.done}
  }
  picker.onchange=()=>{
