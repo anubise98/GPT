@@ -1549,7 +1549,7 @@ function showGalleryImage(src,name,detail='',thumbnail){
   });
   saveBtn.className='viewer-save';actions.append(saveBtn);
   viewer.append(close,el('img'),status,actions);document.body.append(viewer);
-  viewer.addEventListener('close',()=>{galleryRequest++});
+  viewer.addEventListener('close',()=>{galleryRequest++;document.dispatchEvent(new CustomEvent('gallery-preview-close',{detail:viewer.returnGallery}));viewer.returnGallery=null});
   viewer.addEventListener('click',event=>{
    if(event.target!==viewer)return;
    const box=viewer.getBoundingClientRect();
@@ -1564,7 +1564,7 @@ function showGalleryImage(src,name,detail='',thumbnail){
  const status=viewer.querySelector('[role=status]');status.textContent='กำลังโหลดภาพขนาดเต็ม…';
  viewer.querySelector('p')?.remove();
  if(typeof detail==='string'&&detail.trim())viewer.insertBefore(el('p',detail),viewer.querySelector('.viewer-actions'));
- if(!viewer.open)viewer.showModal();document.dispatchEvent(new Event('gallery-preview-open'));
+ if(!viewer.open){viewer.returnGallery=thumbnail?.closest('.arc-gallery')||document.activeElement?.closest('.arc-gallery')||null;viewer.showModal();}document.dispatchEvent(new Event('gallery-preview-open'));
  const full=new Image();full.alt=name;
  full.onload=()=>{if(request===galleryRequest&&viewer.open){image.replaceWith(full);status.textContent=''}};
  full.onerror=()=>{if(request===galleryRequest&&viewer.open)status.textContent='โหลดภาพขนาดเต็มไม่สำเร็จ'};
@@ -1581,7 +1581,7 @@ function mountGallery(gallery,items,label){
  const track=el('div');track.className='arc-track';gallery.append(track);
  gallery.setAttribute('aria-label',label+' — '+items.map(i=>i.name).join(', '));
  const reduced=matchMedia('(prefers-reduced-motion: reduce)'),listeners=new AbortController(),options={signal:listeners.signal};
- let frame=0,lastTime=0,offset=0,width=0,spacing=0,half=0,visible=false;
+ let frame=0,lastTime=0,offset=0,width=0,spacing=0,half=0,visible=false,ignoreRestoredPause=false;
  function paint(){
   const center=Math.floor(track.children.length/2);
   for(let i=0;i<track.children.length;i++){
@@ -1596,7 +1596,7 @@ function mountGallery(gallery,items,label){
   }
  }
  function animate(now){
-  if(!visible||document.hidden||modal.open||reduced.matches||(!$('galleryViewer')?.open&&gallery.matches(':hover, :focus-within'))||items.length<2)return;
+  if(!visible||document.hidden||modal.open||reduced.matches||(!ignoreRestoredPause&&!$('galleryViewer')?.open&&gallery.matches(':hover, :focus-within'))||items.length<2)return;
   if(lastTime)offset=(offset+Math.min(now-lastTime,80)*.00009)%items.length;
   lastTime=now;paint();frame=requestAnimationFrame(animate)
  }
@@ -1638,6 +1638,13 @@ function mountGallery(gallery,items,label){
   if(image){const item=items[image.dataset.itemIndex];showGalleryImage(item.image,image.alt,item.detail,image)}
  },options);
  document.addEventListener('gallery-preview-open',resume,options);
+ // Dialog closure restores focus/hover; that restoration must not pause autoplay.
+ document.addEventListener('gallery-preview-close',event=>{
+  if(event.detail===gallery)ignoreRestoredPause=true;
+  resume();
+ },options);
+ gallery.addEventListener('pointerenter',()=>{ignoreRestoredPause=false},options);
+ gallery.addEventListener('focusin',()=>{ignoreRestoredPause=false},options);
  gallery.addEventListener('keydown',e=>{
   if(e.key==='Enter'||e.key===' '){
    e.preventDefault();const item=items[Math.floor(offset)%items.length];showGalleryImage(item.image,item.name,item.detail);return
