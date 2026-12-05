@@ -889,8 +889,39 @@ function menuOrderPanel(container){
  }
  container.append(box);
 }
+
+let menuTaskTab='manage';
+function menuTaskPanels(container){
+ const definitions=[['manage','จัดการเนื้อหา'],['order','จัดลำดับเมนู'],['create','เพิ่มเมนู'],['tools','เครื่องมือรูปภาพ']];
+ const tabs=el('div');tabs.className='menu-task-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','งานเมนูและเนื้อหา');container.append(tabs);
+ const areas={},buttons={};
+ function select(key,focus=false){
+  menuTaskTab=key;
+  for(const [id] of definitions){
+   const active=id===key;areas[id].hidden=!active;buttons[id].setAttribute('aria-selected',String(active));buttons[id].tabIndex=active?0:-1;
+  }
+  if(focus)buttons[key].focus();
+ }
+ for(const [key,title] of definitions){
+  const area=el('section');area.id='menu-task-panel-'+key;area.className='menu-task-panel';area.setAttribute('role','tabpanel');area.tabIndex=0;area.setAttribute('aria-labelledby','menu-task-tab-'+key);
+  const button=btn(title,()=>select(key));button.id='menu-task-tab-'+key;button.setAttribute('role','tab');button.setAttribute('aria-controls',area.id);
+  button.onkeydown=e=>{
+   const index=definitions.findIndex(([id])=>id===key);
+   let next;
+   if(e.key==='ArrowRight')next=(index+1)%definitions.length;
+   if(e.key==='ArrowLeft')next=(index+definitions.length-1)%definitions.length;
+   if(e.key==='Home')next=0;if(e.key==='End')next=definitions.length-1;
+   if(next!==undefined){e.preventDefault();select(definitions[next][0],true)}
+  };
+  areas[key]=area;buttons[key]=button;tabs.append(button);container.append(area);
+ }
+ select(menuTaskTab);
+ return areas;
+}
+
 function menuPanel(direct=false){
- if(!direct)menuOrderPanel(panel);
+ const areas=direct?{manage:panel,create:panel,tools:panel}:menuTaskPanels(panel);
+ if(!direct)menuOrderPanel(areas.order);
 
  if(!direct){
   const status=el('p');status.setAttribute('role','status');
@@ -906,22 +937,22 @@ function menuPanel(direct=false){
     status.textContent=paths.length?'สร้างรูปตัวอย่างแล้ว '+done+' รูป · ไม่สำเร็จ '+failed+' รูป':'รูปเดิมมีรูปตัวอย่างครบแล้ว'
    }catch(error){status.textContent=error.message}finally{preparingPreviews=false;prepare.disabled=false}
   });
-  panel.append(prepare,status)
+  areas.tools.append(el('h3','เครื่องมือรูปภาพ'),el('p','สร้างรูปตัวอย่างขนาดเล็กสำหรับรูปเดิม เพื่อช่วยให้หน้าร้านโหลดเร็วขึ้น'),prepare,status)
  }
 
- const create=el('form');create.className='panel';panel.append(create);
+ const create=el('form');create.className='panel';areas.create.append(create);
  const roots=data.sections.filter(s=>!s.parentId);
  const parents=field(create,'ตำแหน่งเมนู','',['เมนูหลัก',...roots.map(s=>'เมนูย่อยของ '+s.name)]);
  const name=field(create,'ชื่อเมนูใหม่','text');name.maxLength=80;
  const fields=menuContentFields(create);const add=el('button','เพิ่มเมนู');create.append(add);
  create.onsubmit=async e=>{e.preventDefault();add.disabled=true;try{await mutate('section',{parentId:roots[parents.selectedIndex-1]?.id||'',name:name.value,layout:fields.layout.value,text:fields.text.value},'menus')}catch(err){$('msg').textContent=err.message;add.disabled=false}};
- if(!roots.length)return;
+ if(!roots.length){areas.manage.append(el('p','ยังไม่มีเมนู เลือกแท็บ “เพิ่มเมนู” เพื่อเริ่มต้น'));return;}
  const entries=roots.flatMap(s=>[s,...data.sections.filter(c=>c.parentId===s.id)]);
  const labels=entries.map(s=>s.parentId?roots.find(p=>p.id===s.parentId).name+' › '+s.name:s.name);
  const isContactSection=s=>Boolean(s&&(s.id==='order-contact'||s.anchor==='contact'||/ติดต่อ/.test(s.name||'')));
  const hasExtrasData=s=>Boolean(s?.extras&&(s.extras.mapUrl||s.extras.lineQr||s.extras.textQr||s.extras.lineId||s.extras.lineUrl));
 
- const manageWrap=el('div');manageWrap.className='panel';panel.append(el('hr'),manageWrap);
+ const manageWrap=el('div');manageWrap.className='panel';areas.manage.append(manageWrap);
  if(direct)panel.insertBefore(manageWrap,create);
  const selected=field(manageWrap,'เลือกเมนูที่ต้องการจัดการ','',labels);
  const current=()=>entries[selected.selectedIndex];

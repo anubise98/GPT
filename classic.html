@@ -30,6 +30,14 @@ summary{cursor:pointer;padding:8px 0}.request-detail label{display:flex;align-it
 #menuLinks .top-submenu a:is(:hover,:focus-visible){background:#ecf2eb;color:#103f2d}
 @media(prefers-reduced-motion:no-preference){#menuLinks .top-submenu:not([hidden]){animation:nav-reveal .16s ease-out}@keyframes nav-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}}
 @media(max-width:760px){#menuLinks .top-submenu{box-sizing:border-box;min-width:0;max-height:55dvh}}
+</style><style>
+.menu-task-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:8px;background:#edf2ee;border:1px solid #d4dfd8;border-radius:12px;margin-bottom:18px}
+.menu-task-tabs [role=tab]{flex:1 1 145px;background:transparent;color:#304e54;border:1px solid transparent;border-radius:8px;padding:12px 16px;line-height:1.4;font-weight:600}
+.menu-task-tabs [role=tab][aria-selected=true]{background:#fff;color:#163444;border-color:#b6c9bf;box-shadow:0 2px 5px #16344412}
+.menu-task-tabs [role=tab]:focus-visible{outline:3px solid #46796b;outline-offset:2px}
+.menu-task-panel[hidden]{display:none!important}
+.menu-task-panel{min-width:0}
+@media(max-width:600px){.menu-task-tabs{gap:6px}.menu-task-tabs [role=tab]{flex-basis:calc(50% - 6px);padding:10px 6px;font-size:.9rem}}
 </style><style>.seo-editor{max-width:1000px}.seo-editor .seo-note{background:#edf4f0;border-left:4px solid #35685b;padding:12px 20px;border-radius:8px}.seo-editor .seo-section{border:1px solid #d5dfdb;border-radius:12px;padding:20px;min-width:0}.seo-editor .seo-section h3{margin:0 0 12px}.seo-editor p{margin:8px 0 16px;line-height:1.65;overflow-wrap:anywhere}.seo-editor .seo-help{color:#4d625d;font-size:.9rem}.seo-editor label{margin-top:14px}.seo-editor .seo-toggle{display:flex;align-items:center;gap:10px}.seo-editor .seo-toggle input{width:20px;height:20px;flex-shrink:0}.seo-editor .seo-preview-title{color:#1a0dab;font-size:1.2rem;overflow-wrap:anywhere}.seo-editor a{text-decoration:underline}.seo-editor>button{justify-self:start}@media(max-width:600px){.seo-editor .seo-section{padding:14px}.seo-editor>button{width:100%}}</style><body data-admin="classic"><header><nav class="wrap"><a class="brand" href="/">Formwork.</a><div class="links"><div id="menuLinks"></div><button class="secondary" id="quote">ขอใบเสนอราคา</button></div></nav></header>
 <main><section class="hero"><div class="copy"><small>FORMWORK &nbsp; / &nbsp; UNIFORM STUDIO</small><h1>เสื้อเชิ้ตทำงาน<br>สำหรับทีมคุณ</h1><p>เลือกเชิ้ตให้เข้ากับงาน ตั้งแต่วันประชุมในออฟฟิศ จนถึงวันที่ต้องต้อนรับลูกค้า</p><a class="btn" href="#sections">เลือกดูเสื้อเชิ้ต</a></div><figure class="arc-gallery" aria-label="ภาพตัวอย่างเสื้อเชิ้ต" tabindex="0"><div class="arc-track"></div></figure></section>
 <p id="loadStatus" role="status"></p><div id="sections"></div></main>
