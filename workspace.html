@@ -8,4 +8,10 @@
 .menu-task-panel[hidden]{display:none!important}
 .menu-task-panel{min-width:0}
 @media(max-width:600px){.menu-task-tabs{gap:6px}.menu-task-tabs [role=tab]{flex-basis:calc(50% - 6px);padding:10px 6px;font-size:.9rem}}
+</style><style>
+.brand-logo{width:min(var(--logo-width,44px),70vw);height:auto;max-width:100%;object-fit:contain;border-radius:0;flex:none}
+.header-logo-preview{background:#fafaf6;border:1px solid #cbd5ce;padding:16px;border-radius:10px;overflow:auto}
+.header-logo-preview::before{content:'ตัวอย่าง ' attr(data-device);display:block;font-size:.85rem;color:#526962;margin-bottom:12px}
+.header-logo-preview[hidden]{display:none!important}
+@media(max-width:760px){.brand-logo{width:min(var(--logo-mobile-width,44px),65vw)}}
 </style></head><body data-admin="workspace"><header><strong id="adminBrand"></strong><nav id="accountActions"><a href="/">ดูหน้าร้าน</a></nav></header><main><aside><h1>จัดการร้าน</h1><nav id="adminNav" aria-label="หัวข้อจัดการร้าน"></nav></aside><section id="modal"><div class="panel" id="panel"></div><p id="msg" role="status"></p></section></main><script src="/quote-pdf.js"></script><script src="/app.js"></script></body></html>
