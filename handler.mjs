@@ -100,7 +100,7 @@ function records(rows,trash=new Map()){
   if(row.kind==='section')addSection({id:row.id,name:row.name,parentId:row.parentId||'',images:[],layout:row.layout||'gallery',text:row.text||''},!row.menuVersion);
   if(row.kind==='section-order')row.ids.forEach((id,order)=>{if(sections.has(id))sections.get(id).order=order});
   if(row.kind==='section-lock'&&sections.has(row.id))sections.get(row.id).locked=row.locked;
-  if(row.kind==='section-content'&&sections.has(row.id))Object.assign(sections.get(row.id),{layout:row.layout,text:row.text,...(row.name?{name:row.name}:{}),...(row.textWeight?{textWeight:row.textWeight}:{}),...(row.textSize!==undefined?{textSize:row.textSize}:{}),...(row.titleSize!==undefined?{titleSize:row.titleSize}:{}),...(row.extras!==undefined?{extras:row.extras}:{})});
+  if(row.kind==='section-content'&&sections.has(row.id))Object.assign(sections.get(row.id),{layout:row.layout,text:row.text,...(row.name?{name:row.name}:{}),...(row.textWeight?{textWeight:row.textWeight}:{}),...(typeof row.textItalic==='boolean'?{textItalic:row.textItalic}:{}),...(typeof row.textUnderline==='boolean'?{textUnderline:row.textUnderline}:{}),...(row.textSize!==undefined?{textSize:row.textSize}:{}),...(row.titleSize!==undefined?{titleSize:row.titleSize}:{}),...(row.extras!==undefined?{extras:row.extras}:{})});
   if(row.kind==='restore'){
    const item=trash.get(row.key);if(!item||Date.parse(audit?.time)>=item.expires)continue;
    const {target,id,snapshot}=item;
@@ -408,8 +408,9 @@ async function storefront(bucket,assets,db,requestUrl){
    const link=tag==='a'?' class="btn" href="'+(roots.length?anchor(roots[0]):'#sections')+'"':'';
    const hidden=!hero[key]||(tag==='a'&&!roots.length)?' hidden':'';
    const desktop=Number(hero.sizes?.[key]??100),mob=Number(mobile?.sizes?.[key]??desktop);
+   const decoration=';font-style:'+(hero.decorations?.[key]?.italic?'italic':'normal')+';text-decoration:'+(hero.decorations?.[key]?.underline?'underline':'none');
    const fw=hero.weights?.[key]==='bold'?';--fw:700':hero.weights?.[key]==='normal'?';--fw:400':'';
-   return '<'+tag+link+hidden+'><span style="--fs-desktop:'+desktop+'%;--fs-mobile:'+mob+'%'+fw+'">'+escape(hero[key])+'</span></'+tag+'>'
+   return '<'+tag+link+hidden+'><span style="--fs-desktop:'+desktop+'%;--fs-mobile:'+mob+'%'+fw+decoration+'">'+escape(hero[key])+'</span></'+tag+'>'
   }).join(''),
   catalog:JSON.stringify({seo:catalog.seo,hero,footer,sections,slideSizes,mobile,theme,slides:slides.map(({id,image,name,detail})=>({id,image,name,detail}))}).replace(/</g,'\\u003c')
  };
@@ -640,6 +641,10 @@ async function routeRequest(req,bucket,assets,context={}){
    if(!data.sizes||Object.keys(limits).some(k=>!validScale(data.sizes[k])))return reply('เลือกขนาดระหว่าง 40 ถึง 300%',400);
    row.hero.sizes=Object.fromEntries(Object.keys(limits).map(k=>[k,data.sizes[k]]))
   }
+  if(data.decorations!==undefined){
+   if(!data.decorations||Object.keys(limits).some(k=>!data.decorations[k]||['italic','underline'].some(flag=>typeof data.decorations[k][flag]!=='boolean')))return reply('รูปแบบข้อความไม่ถูกต้อง',400);
+   row.hero.decorations=Object.fromEntries(Object.keys(limits).map(k=>[k,{italic:data.decorations[k].italic,underline:data.decorations[k].underline}]));
+  }
   if(data.weights!==undefined){
    if(!data.weights||Object.keys(limits).some(k=>!['normal','bold'].includes(data.weights[k])))return reply('เลือกความหนาตัวอักษรให้ถูกต้อง',400);
    row.hero.weights=Object.fromEntries(Object.keys(limits).map(k=>[k,data.weights[k]]))
@@ -678,6 +683,7 @@ async function routeRequest(req,bucket,assets,context={}){
   if(!['text','gallery','both','motion'].includes(data.layout)||typeof data.text!=='string'||data.text.length>8000)return reply('ตรวจสอบข้อความและรูปแบบ',400);
   if(data.name!==undefined&&(!name||name.length>80))return reply('ตรวจสอบชื่อเมนู',400);
   if(name&&catalog.sections.some(s=>s.id!==section.id&&s.name===name&&(s.parentId||'')===(section.parentId||'')))return reply('มีเมนูนี้แล้ว',409);
+  if(['textItalic','textUnderline'].some(k=>data[k]!==undefined&&typeof data[k]!=='boolean'))return reply('รูปแบบข้อความไม่ถูกต้อง',400);
   if(data.textWeight!==undefined&&!['normal','bold'].includes(data.textWeight))return reply('เลือกความหนาข้อความให้ถูกต้อง',400);
   const validSecSize=v=>Number.isInteger(v)&&v>=50&&v<=250;
   if(data.textSize!==undefined&&!validSecSize(data.textSize))return reply('เลือกขนาดข้อความระหว่าง 50 ถึง 250%',400);
@@ -741,7 +747,7 @@ async function routeRequest(req,bucket,assets,context={}){
    }
    extras=(mapUrl||lineQr||textQr||lineId||lineUrl)?{mapUrl,mapTitle,lineQr,textQr,textQrLabel,lineId,lineUrl,lineLabel,position,layout}:null
   }
-  row={kind,id:section.id,name:name||section.name,layout:data.layout,text:data.text,...(data.textWeight?{textWeight:data.textWeight}:{}),...(data.textSize!==undefined?{textSize:data.textSize}:{}),...(data.titleSize!==undefined?{titleSize:data.titleSize}:{}),...(extras!==undefined?{extras}:{})};description=section.name
+  row={kind,id:section.id,name:name||section.name,layout:data.layout,text:data.text,...(data.textWeight?{textWeight:data.textWeight}:{}),...(typeof data.textItalic==='boolean'?{textItalic:data.textItalic}:{}),...(typeof data.textUnderline==='boolean'?{textUnderline:data.textUnderline}:{}),...(data.textSize!==undefined?{textSize:data.textSize}:{}),...(data.titleSize!==undefined?{titleSize:data.titleSize}:{}),...(extras!==undefined?{extras}:{})};description=section.name
  }else if(kind==='section'){
   if(!name||name.length>80)return reply('กรุณาระบุชื่อเมนูไม่เกิน 80 ตัวอักษร',400);
   const parentId=data.parentId||'';
