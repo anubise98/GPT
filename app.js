@@ -349,6 +349,12 @@ function renderMenuPreview(preview,entry){
  for(const item of [entry,...children]){
   if(item.parentId&&item!==entry)preview.append(el('h4',item.name));
   if(item.text){const detail=el('p',item.text);detail.className='request-detail';preview.append(detail)}
+  if(item.locked){
+   preview.append(el('p','🔒 '+item.name+' ปิดการแก้ไขอยู่ — เปิดการแก้ไขจากเมนูนี้ก่อนเพิ่ม แก้ไข หรือลบรูป'));
+   const grid=el('div');grid.className='menu-preview-grid';
+   for(const image of item.images){const card=el('figure');card.append(photo(image.src,image.caption||item.name));if(image.detail)card.append(el('figcaption',image.detail));grid.append(card)}
+   preview.append(grid);continue;
+  }
   if(!item.images.length){
    preview.append(el('p','ยังไม่มีรูปในหัวข้อนี้'));continue
   }
@@ -859,7 +865,33 @@ function mobilePanel(){
  }
 }
 let preparingPreviews=false;
+
+function menuOrderPanel(container){
+ const box=el('section');box.className='panel';box.append(el('h3','จัดลำดับเมนู'),el('p','ลำดับนี้ใช้ทั้งแถบเมนูด้านบนและหัวข้อด้านล่าง การแก้ไขชื่อหรือรูปจะไม่เปลี่ยนลำดับ'));
+ for(const parent of [null,...data.sections.filter(s=>!s.parentId)]){
+  const siblings=data.sections.filter(s=>(s.parentId||'')===(parent?.id||''));
+  if(!siblings.length)continue;
+  box.append(el('h4',parent?'เมนูย่อยของ '+parent.name:'เมนูหลัก'));
+  for(const [index,item] of siblings.entries()){
+   const line=el('div');line.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0';
+   const name=el('span',(index+1)+'. '+item.name);name.style.cssText='flex:1;min-width:150px';line.append(name);
+   for(const [step,label] of [[-1,'ขึ้น'],[1,'ลง']]){
+    const move=btn(label,async()=>{
+     const ids=siblings.map(s=>s.id),previous=[...ids];[ids[index],ids[index+step]]=[ids[index+step],ids[index]];
+     for(const b of box.querySelectorAll('button'))b.disabled=true;
+     try{await mutate('section-order',{parentId:parent?.id||'',ids,previous},'menus')}
+     catch(error){$('msg').textContent=error.message;await refresh();admin('menus')}
+    });
+    move.disabled=index+step<0||index+step>=siblings.length;move.setAttribute('aria-label',item.name+' เลื่อน'+label);line.append(move);
+   }
+   box.append(line);
+  }
+ }
+ container.append(box);
+}
 function menuPanel(direct=false){
+ if(!direct)menuOrderPanel(panel);
+
  if(!direct){
   const status=el('p');status.setAttribute('role','status');
   const prepare=btn('สร้างรูปตัวอย่างสำหรับรูปเดิม',async()=>{
@@ -897,6 +929,16 @@ function menuPanel(direct=false){
  const initial=entries.find(s=>s.id===selectedMenuId)||portfolio||entries[0];
  selected.selectedIndex=entries.indexOf(initial);
 
+
+ const lockStatus=el('p');lockStatus.setAttribute('role','status');
+ const lockButton=btn('',async()=>{
+  const s=current();
+  if(!confirm((s.locked?'เปิด':'ปิด')+'การแก้ไข “'+s.name+'”? เมนูย่อยจะใช้สถานะของตัวเอง'))return;
+  lockButton.disabled=true;
+  try{await mutate('section-lock',{id:s.id,locked:!s.locked},direct?'menu-'+s.id:'menus')}
+  catch(error){$('msg').textContent=error.message;lockButton.disabled=false}
+ });
+ manageWrap.append(lockStatus,lockButton);
  const tabBar=el('div');tabBar.className='menu-tabs';manageWrap.append(tabBar);
  const tabPhotosBtn=btn('จัดการรูปภาพ',()=>setMenuTab('photos'));
  const tabUploadBtn=btn('เพิ่มรูปใหม่',()=>setMenuTab('upload'));
@@ -1042,8 +1084,16 @@ function menuPanel(direct=false){
   tabSettingsBtn.setAttribute('aria-pressed',String(tab==='settings'));
  }
 
+ let uploadReady=false;
  selected.onchange=()=>{
+  if(uploadReady&&current().id!==selectedMenuId&&queue.length){
+   if(queue.some(row=>!row.done)&&!confirm('มีรูปที่ยังไม่อัปโหลด ต้องการล้างรายการก่อนเปลี่ยนหมวดหรือไม่?')){selected.selectedIndex=entries.findIndex(s=>s.id===selectedMenuId);menu.selectedIndex=selected.selectedIndex;return}
+   queue.splice(0);list.replaceChildren();summary.textContent='';
+  }
   const s=current();selectedMenuId=s.id;menu.selectedIndex=selected.selectedIndex;renderMenuPreview(preview,s);
+  lockStatus.textContent=(s.locked?'🔒 ปิดการแก้ไข: ':'เปิดการแก้ไข: ')+labels[selected.selectedIndex];lockButton.textContent=s.locked?'เปิดการแก้ไขเมนูนี้':'ปิดการแก้ไขเมนูนี้';
+  edit.inert=!!s.locked;edit.style.opacity=s.locked?'.55':'';
+  form.dataset.locked=String(!!s.locked);
   const childCount=data.sections.filter(c=>c.parentId===s.id).reduce((sum,c)=>sum+c.images.length,0);
   const totalPhotos=s.images.length+childCount;
   tabPhotosBtn.textContent='จัดการรูปภาพ ('+totalPhotos+' รูป)';
@@ -1065,6 +1115,7 @@ function menuPanel(direct=false){
   removeTextQrFlag=false;textQrPicker.value='';if(textQrObjectUrl){URL.revokeObjectURL(textQrObjectUrl);textQrObjectUrl=''}
   syncExtrasPreview();
   setMenuTab((s.layout==='text'||(isContactSection(s)&&totalPhotos===0))?'settings':'photos');
+  if(uploadReady)update();
  };
  const saveEdit=el('button','บันทึกการแก้ไข');edit.append(saveEdit);
  edit.onsubmit=async e=>{
@@ -1103,8 +1154,8 @@ function menuPanel(direct=false){
  const send=el('button');form.append(fill,list,summary,send);
  function update(){
   const pending=queue.filter(row=>!row.done).length;
-  send.textContent='อัปโหลด '+pending+' รูป';send.disabled=busy||!pending;
-  for(const control of [picker,menu,selected,common,fill])control.disabled=busy;
+  send.textContent='อัปโหลด '+pending+' รูป';send.disabled=busy||!pending||current().locked;
+  for(const control of [picker,menu,selected,common,fill])control.disabled=busy||(current().locked&&![menu,selected].includes(control));
   for(const row of queue){row.retry.disabled=busy;row.remove.disabled=busy;row.detail.disabled=busy||row.done;row.caption.disabled=busy||row.done}
  }
  picker.onchange=()=>{
@@ -1122,6 +1173,7 @@ function menuPanel(direct=false){
   picker.value='';update()
  };
  async function run(rows){
+  if(current().locked){$('msg').textContent='เมนูนี้ปิดการแก้ไขอยู่';return}
   if(busy)return;busy=true;update();
   const target=entries[menu.selectedIndex].id;
   for(const row of rows){
@@ -1138,7 +1190,7 @@ function menuPanel(direct=false){
   summary.textContent='อัปโหลดสำเร็จ '+queue.filter(row=>row.done).length+' จาก '+queue.length+' รูป';
   busy=false;update()
  }
- form.onsubmit=e=>{e.preventDefault();run(queue.filter(row=>!row.done))};update()
+ form.onsubmit=e=>{e.preventDefault();run(queue.filter(row=>!row.done))};uploadReady=true;update()
 }
 function fileField(form){const n=field(form,'รูปภาพ (JPG, PNG, WebP สูงสุด 20 MB)','file');n.accept='image/jpeg,image/png,image/webp';return n}
 const fileMeters=new WeakMap();
@@ -1787,7 +1839,7 @@ function slidePanel(){
  };
 }
 const roles={owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม',remove:'ลบสิทธิ์'};
-const actions={seo:'แก้ไขการตั้งค่า SEO','empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',theme:'แก้ไขธีมและฟอนต์เว็บไซต์',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
+const actions={'section-order':'จัดลำดับเมนู','section-lock':'เปิด–ปิดการแก้ไขเมนู',seo:'แก้ไขการตั้งค่า SEO','empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',theme:'แก้ไขธีมและฟอนต์เว็บไซต์',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
 async function loadManagement(mode,area){
  const r=await fetch('/api/'+mode,{cache:'no-store'});if(!r.ok)throw Error(await r.text());const rows=await r.json();
  if(mode==='trash'){
