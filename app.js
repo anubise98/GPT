@@ -135,6 +135,7 @@ function render(){
   const node=copy.querySelector(tag);const text=el('span',data.hero[key]);
   const desktop=data.hero.sizes?.[key]??100,mob=data.mobile?.sizes?.[key]??desktop;
   text.style.setProperty('--fs-desktop',desktop+'%');text.style.setProperty('--fs-mobile',mob+'%');
+  applyTextDecoration(text,data.hero.decorations?.[key]?.italic,data.hero.decorations?.[key]?.underline);
   const w=data.hero.weights?.[key];if(w==='bold'||w==='normal')text.style.setProperty('--fw',w==='bold'?'700':'400');
   node.replaceChildren(text);node.hidden=!data.hero[key]||(tag==='a'&&!first);
   if(tag==='a'&&first)node.href='#'+(first.anchor||'gallery-'+first.id)
@@ -261,10 +262,10 @@ function renderSections(){
     const textLine=renderTextLineCard(item.extras);
     if(showText&&textLine){
      const wrap=el('div');wrap.className='section-text-with-qr';
-     const copy=el('p',item.text);copy.className='request-detail';if(item.textWeight==='bold')copy.dataset.weight='bold';if(item.textSize&&item.textSize!==100)copy.style.fontSize=item.textSize+'%';
+     const copy=el('p',item.text);copy.className='request-detail';applyTextDecoration(copy,item.textItalic,item.textUnderline);if(item.textWeight==='bold')copy.dataset.weight='bold';if(item.textSize&&item.textSize!==100)copy.style.fontSize=item.textSize+'%';
      wrap.append(copy,textLine);container.append(wrap)
     }else if(showText){
-     const copy=el('p',item.text);copy.className='request-detail';if(item.textWeight==='bold')copy.dataset.weight='bold';if(item.textSize&&item.textSize!==100)copy.style.fontSize=item.textSize+'%';container.append(copy)
+     const copy=el('p',item.text);copy.className='request-detail';applyTextDecoration(copy,item.textItalic,item.textUnderline);if(item.textWeight==='bold')copy.dataset.weight='bold';if(item.textSize&&item.textSize!==100)copy.style.fontSize=item.textSize+'%';container.append(copy)
     }else if(textLine){
      const wrap=el('div');wrap.className='section-text-with-qr qr-only';wrap.append(textLine);container.append(wrap)
     }
@@ -630,10 +631,7 @@ function heroPanel(){
   input.value=data.hero[key];input.maxLength=max;wrapper.append(input);form.append(wrapper);inputs[key]=input;
   const row=el('div');row.className='hero-style-row';form.append(row);
   sizes[key]=sizeField(row,'ขนาดตัวอักษร'+label,data.hero.sizes?.[key]);
-  const wSel=field(row,'ความหนา'+label,'',['ตัวปกติ','ตัวหนา']);
-  wSel.options[0].value='normal';wSel.options[1].value='bold';
-  wSel.value=data.hero.weights?.[key]==='bold'?'bold':'normal';
-  weights[key]=wSel
+  weights[key]=textFormatControl(row,'รูปแบบ'+label,{bold:data.hero.weights?.[key]==='bold',...data.hero.decorations?.[key]});
  }
  const save=el('button','บันทึกข้อความหน้าแรก');form.append(save);
  form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{
@@ -643,6 +641,7 @@ function heroPanel(){
    ...Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value])),
    sizes:Object.fromEntries(Object.entries(sizes).map(([key,input])=>[key,input.valueAsNumber])),
    weights:Object.fromEntries(Object.entries(weights).map(([key,sel])=>[key,sel.value])),
+   decorations:Object.fromEntries(Object.entries(weights).map(([key,ctrl])=>[key,{italic:ctrl.italic,underline:ctrl.underline}])),
    ...(removeLogoFlag&&!logoFile?{removeLogo:true}:{}),
    ...(logoFile?{image:logoFile}:{})
   },'hero')
@@ -715,7 +714,7 @@ function desktopPanel(){
  for(const [tag,key] of [['small','eyebrow'],['h1','title'],['p','description'],['a','button']]){
   const node=el(tag);if(tag==='a')node.className='phone-btn';
   const span=el('span',data.hero[key]||'');
-  const w=data.hero.weights?.[key];if(w==='bold'||w==='normal')span.style.fontWeight=w==='bold'?'700':'400';
+  applyTextDecoration(span,data.hero.decorations?.[key]?.italic,data.hero.decorations?.[key]?.underline);const w=data.hero.weights?.[key];if(w==='bold'||w==='normal')span.style.fontWeight=w==='bold'?'700':'400';
   node.append(span);node.hidden=!data.hero[key];
   dHero.append(node);dSpans[key]=span
  }
@@ -821,7 +820,7 @@ function mobilePanel(){
  for(const [tag,key] of [['small','eyebrow'],['h1','title'],['p','description'],['a','button']]){
   const node=el(tag);if(tag==='a')node.className='phone-btn';
   const span=el('span',data.hero[key]||'');
-  const w=data.hero.weights?.[key];if(w==='bold'||w==='normal')span.style.fontWeight=w==='bold'?'700':'400';
+  applyTextDecoration(span,data.hero.decorations?.[key]?.italic,data.hero.decorations?.[key]?.underline);const w=data.hero.weights?.[key];if(w==='bold'||w==='normal')span.style.fontWeight=w==='bold'?'700':'400';
   node.append(span);node.hidden=!data.hero[key];
   pHero.append(node);pSpans[key]=span
  }
@@ -891,6 +890,25 @@ function menuOrderPanel(container){
 }
 
 let menuTaskTab='manage';
+
+function textFormatControl(parent,label,initial={},onChange=()=>{}){
+ const group=el('div');group.className='text-format';group.setAttribute('role','group');group.setAttribute('aria-label',label);
+ const state={bold:initial.bold===true,italic:initial.italic===true,underline:initial.underline===true},buttons={};
+ function sync(){for(const [key,b] of Object.entries(buttons))b.setAttribute('aria-pressed',String(state[key]))}
+ for(const [key,letter,title] of [['bold','B','ตัวหนา'],['italic','I','ตัวเอียง'],['underline','U','ขีดเส้นใต้']]){
+  const b=btn(letter,()=>{state[key]=!state[key];sync();group.dispatchEvent(new Event('change'));onChange()});
+  b.title=title;b.setAttribute('aria-label',label+' '+title);b.className='format-'+key;buttons[key]=b;group.append(b);
+ }
+ const wrap=el('div');wrap.append(el('span',label),group);parent.append(wrap);sync();
+ return {
+  get value(){return state.bold?'bold':'normal'},set value(v){state.bold=v==='bold';sync()},
+  get italic(){return state.italic},set italic(v){state.italic=!!v;sync()},
+  get underline(){return state.underline},set underline(v){state.underline=!!v;sync()},
+  addEventListener:(...args)=>group.addEventListener(...args)
+ };
+}
+function applyTextDecoration(node,italic,underline){node.style.fontStyle=italic?'italic':'normal';node.style.textDecoration=underline?'underline':'none'}
+
 function menuTaskPanels(container){
  const definitions=[['manage','จัดการเนื้อหา'],['order','จัดลำดับเมนู'],['create','เพิ่มเมนู'],['tools','เครื่องมือรูปภาพ']];
  const tabs=el('div');tabs.className='menu-task-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','งานเมนูและเนื้อหา');container.append(tabs);
@@ -980,8 +998,7 @@ function menuPanel(direct=false){
  const edit=el('form');edit.className='panel';manageWrap.append(edit);
  const title=field(edit,'ชื่อเมนู','text'),settings=menuContentFields(edit);
  title.maxLength=80;
- const textWeightSel=field(edit,'ความหนาข้อความในหมวดนี้','',['ตัวปกติ','ตัวหนา']);
- textWeightSel.options[0].value='normal';textWeightSel.options[1].value='bold';
+ const textWeightSel=textFormatControl(edit,'รูปแบบข้อความในหมวดนี้');
  function secSizeControl(parent,labelText){
   const label=el('label',labelText);
   const row=el('div');row.className='mobile-range-row';
@@ -1015,7 +1032,7 @@ function menuPanel(direct=false){
   fpPill.textContent=name;fpPill.style.fontSize=ts+'%';
   const sample=(settings.text.value||'').trim();
   fpText.textContent=sample?(sample.length>180?sample.slice(0,180)+'…':sample):'ตัวอย่างข้อความในหมวดนี้ เสื้อเชิ้ตยูนิฟอร์มคุณภาพดี ตัดเย็บตามขนาด รองรับงานองค์กรทุกรูปแบบ';
-  fpText.style.fontSize=xs+'%';fpText.dataset.weight=textWeightSel.value==='bold'?'bold':'normal';
+  applyTextDecoration(fpText,textWeightSel.italic,textWeightSel.underline);fpText.style.fontSize=xs+'%';fpText.dataset.weight=textWeightSel.value==='bold'?'bold':'normal';
   const tag=v=>v===100?'ขนาดปกติ':v<100?'เล็กลง '+(100-v)+'%':'ใหญ่ขึ้น '+(v-100)+'%';
   fpMeta.textContent='หัวข้อ / เมนูย่อย: '+ts+'% ('+tag(ts)+') · ข้อความ: '+xs+'% ('+tag(xs)+')';
  }
@@ -1132,7 +1149,7 @@ function menuPanel(direct=false){
   textQrBox.hidden=!showMasterExtras;
   extrasBox.hidden=!showMasterExtras;
   title.value=s.name;settings.layout.value=s.layout||'gallery';settings.text.value=s.text||'';settings.layout.onchange();
-  textWeightSel.value=s.textWeight==='bold'?'bold':'normal';
+  textWeightSel.value=s.textWeight==='bold'?'bold':'normal';textWeightSel.italic=s.textItalic;textWeightSel.underline=s.textUnderline;
   const ts=Number.isInteger(s.titleSize)?s.titleSize:100,txs=Number.isInteger(s.textSize)?s.textSize:100;
   titleSizeCtrl.range.value=titleSizeCtrl.num.value=String(ts);
   textSizeCtrl.range.value=textSizeCtrl.num.value=String(txs);
@@ -1157,7 +1174,7 @@ function menuPanel(direct=false){
    const qrFile=showMasterExtras&&qrPicker.files[0]?readImage(qrPicker.files[0]):null;
    const textQrFile=showMasterExtras&&textQrPicker.files[0]?readImage(textQrPicker.files[0]):null;
    await mutate('section-content',{
-    id:s.id,name:title.value,text:settings.text.value,layout:settings.layout.value,textWeight:textWeightSel.value,
+    id:s.id,name:title.value,text:settings.text.value,layout:settings.layout.value,textWeight:textWeightSel.value,textItalic:textWeightSel.italic,textUnderline:textWeightSel.underline,
     titleSize:titleSizeCtrl.num.valueAsNumber,textSize:textSizeCtrl.num.valueAsNumber,
     ...(showMasterExtras?{
      extras:{
