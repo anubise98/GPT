@@ -66,3 +66,13 @@ test('text decoration persists, can be cleared, and is escaped through typed SSR
  assert.deepEqual((await f.catalog()).hero.decorations,decorations);
  assert.equal((await f.post('hero',{...c.hero,decorations:{title:{italic:'x',underline:true}}})).status,400);
 });
+
+test('logo widths validate independently, persist and render on initial header',async()=>{
+ const f=fixture(),hero=(await f.catalog()).hero;
+ for(const [logoWidth,logoMobileWidth] of [[39,160],[481,160],[240,281],[240,39],[240.5,160],['240',160]])
+  assert.equal((await f.post('hero',{...hero,logoWidth,logoMobileWidth})).status,400);
+ assert.equal((await f.post('hero',{...hero,logoWidth:240,logoMobileWidth:160})).status,201);
+ const c=await f.catalog();assert.equal(c.hero.logoWidth,240);assert.equal(c.hero.logoMobileWidth,160);
+ assert.equal((await f.post('hero',{...hero,title:'Changed text only'})).status,201);
+ assert.equal((await f.catalog()).hero.logoWidth,240);
+});

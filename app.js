@@ -42,7 +42,7 @@ function syncFavicon(logoUrl){
 }
 function renderBrandNode(container,text,logoUrl=data?.hero?.logo){
  container.replaceChildren();
- if(logoUrl){const img=el('img');img.className='brand-logo';img.src=logoUrl;img.alt='';container.append(img)}
+ if(logoUrl){const img=el('img');img.className='brand-logo';img.style.setProperty('--logo-width',(data?.hero?.logoWidth??44)+'px');img.style.setProperty('--logo-mobile-width',(data?.hero?.logoMobileWidth??44)+'px');img.src=logoUrl;img.alt='';container.append(img)}
  container.append(el('span',text))
 }
 let visitTracked=false;
@@ -618,9 +618,24 @@ function heroPanel(){
  let removeLogoFlag=false,logoObjectUrl='';
  const clearLogoBtn=btn('ลบโลโก้',()=>{removeLogoFlag=true;logoPicker.value='';if(logoObjectUrl){URL.revokeObjectURL(logoObjectUrl);logoObjectUrl=''}syncLogoThumb()});
  logoRow.append(logoThumb,clearLogoBtn);form.append(logoRow);
- function syncLogoThumb(){
+ const logoSizes={};
+ const logoPreview=el('div');logoPreview.className='header-logo-preview';form.append(logoPreview);
+ const logoPreviewImage=el('img');logoPreviewImage.alt='ตัวอย่างโลโก้บนเฮดเดอร์';logoPreview.append(logoPreviewImage);
+ const logoHint=el('p','ปรับความกว้าง โลโก้จะคงสัดส่วนเดิมและไม่ถูกตัดภาพ (สูงสุด 20 MB ต่อไฟล์)');form.append(logoHint);
+ for(const [key,label,max] of [['logoWidth','ความกว้างโลโก้บนคอมพิวเตอร์',480],['logoMobileWidth','ความกว้างโลโก้บนมือถือ',280]]){
+  const wrap=el('label',label+' (px)'),row=el('div');row.className='mobile-range-row';
+  const range=el('input'),number=el('input');range.type='range';number.type='number';
+  for(const input of [range,number]){input.min=40;input.max=max;input.step=1;input.value=data.hero[key]??44}
+  number.required=true;
+  range.oninput=()=>{number.value=range.value;syncLogoThumb(key)};
+  number.oninput=()=>{if(number.validity.valid){range.value=number.value;syncLogoThumb(key)}};
+  row.append(range,number);wrap.append(row);form.append(wrap);logoSizes[key]=number;
+ }
+
+ function syncLogoThumb(key='logoWidth'){
   const src=logoObjectUrl||(removeLogoFlag?'':(data.hero.logo||''));
-  logoThumb.src=src;logoThumb.hidden=!src;clearLogoBtn.hidden=!src
+  logoThumb.src=src;logoThumb.hidden=!src;clearLogoBtn.hidden=!src;
+  logoPreviewImage.src=src;logoPreview.hidden=!src;logoPreviewImage.style.width=(logoSizes[key]?.valueAsNumber||44)+'px';logoPreviewImage.style.maxWidth='100%';logoPreviewImage.style.height='auto';logoPreview.dataset.device=key==='logoMobileWidth'?'มือถือ':'คอมพิวเตอร์';
  }
  logoPicker.onchange=()=>{removeLogoFlag=false;if(logoObjectUrl){URL.revokeObjectURL(logoObjectUrl);logoObjectUrl=''}const f=logoPicker.files[0];if(f)logoObjectUrl=URL.createObjectURL(f);syncLogoThumb()};
  syncLogoThumb();
@@ -636,7 +651,7 @@ function heroPanel(){
  form.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{
   const logoFile=logoPicker.files[0]?readImage(logoPicker.files[0]):null;
   await mutate('hero',{
-   brand:brandInput.value,
+   brand:brandInput.value,logoWidth:logoSizes.logoWidth.valueAsNumber,logoMobileWidth:logoSizes.logoMobileWidth.valueAsNumber,
    ...Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value])),
    sizes:Object.fromEntries(Object.entries(sizes).map(([key,input])=>[key,input.valueAsNumber])),
    weights:Object.fromEntries(Object.entries(weights).map(([key,sel])=>[key,sel.value])),

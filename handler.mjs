@@ -398,7 +398,7 @@ async function storefront(bucket,assets,db,requestUrl){
  if(activeSeo.shareImage?.startsWith('/media/')&&!mediaIn(catalog,new Map()).has(activeSeo.shareImage))activeSeo.shareImage='';
  const metadata=seoHead(activeSeo,{title:brand||hero.title||'หน้าร้าน',description:hero.description,brand},requestUrl);
  const parts={
-  brand:escape(brand),brandLogo:logo?'<img class="brand-logo" src="'+logo+'" alt="">':'',
+  brand:escape(brand),brandLogo:logo?'<img class="brand-logo" src="'+logo+'" alt="" style="--logo-width:'+(hero.logoWidth??44)+'px;--logo-mobile-width:'+(hero.logoMobileWidth??44)+'px">':'',
   favicon:logo?'<link id="siteFavicon" rel="icon" href="'+logo+'">':'<link id="siteFavicon" rel="icon" href="data:,">',
   fontUrl:escape(fontUrl),themeStyle,
   visitorCount:'<strong class="vc-num" title="ยอดผู้เข้าชมเว็บไซต์">'+totalViews.toLocaleString('en-US')+'</strong>',
@@ -629,6 +629,7 @@ async function routeRequest(req,bucket,assets,context={}){
   const limits={eyebrow:100,title:160,description:1200,button:80};
   if(Object.entries(limits).some(([key,max])=>typeof data[key]!=='string'||data[key].length>max))return reply('ตรวจสอบความยาวข้อความ',400);
   if(data.brand!==undefined&&(typeof data.brand!=='string'||data.brand.length>100))return reply('ตรวจสอบชื่อแบรนด์',400);
+  for(const [key,max] of [['logoWidth',480],['logoMobileWidth',280]])if(data[key]!==undefined&&(!Number.isInteger(data[key])||data[key]<40||data[key]>max))return reply('ขนาดโลโก้ไม่อยู่ในช่วงที่กำหนด',400);
   let logo=data.removeLogo?'':(catalog.hero?.logo||'');
   if(data.image){
    const img=await decodeImage(data.image);if(!img)return reply('กรุณาเลือกรูปโลโก้แบบ JPG, PNG หรือ WebP',400);
@@ -637,6 +638,7 @@ async function routeRequest(req,bucket,assets,context={}){
    logo='/'+key
   }
   row={kind,hero:{...Object.fromEntries(Object.keys(limits).map(key=>[key,data[key].trim()])),...(data.brand!==undefined?{brand:data.brand.trim()}:{}),logo}};description='ข้อความหน้าแรก'
+  for(const key of ['logoWidth','logoMobileWidth'])if(data[key]!==undefined)row.hero[key]=data[key];
   if(data.sizes!==undefined){
    if(!data.sizes||Object.keys(limits).some(k=>!validScale(data.sizes[k])))return reply('เลือกขนาดระหว่าง 40 ถึง 300%',400);
    row.hero.sizes=Object.fromEntries(Object.keys(limits).map(k=>[k,data.sizes[k]]))

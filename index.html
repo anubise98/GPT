@@ -124,6 +124,12 @@ header,footer{background:var(--bg,#fafaf6);border-color:var(--border,#cbd1cb)}
 .portfolio .grid>figure{background:var(--hero-bg,#e7ebe8);border-color:var(--border,#aebbb5)}
 .visitor-counter{background:var(--hero-bg,#e6ebdf);border-color:var(--border,#c5d1c8);color:var(--ink,#152e3b)}
 .portfolio{border-color:var(--border,#d8dfd5)}
+</style><style>
+.brand-logo{width:min(var(--logo-width,44px),70vw);height:auto;max-width:100%;object-fit:contain;border-radius:0;flex:none}
+.header-logo-preview{background:#fafaf6;border:1px solid #cbd5ce;padding:16px;border-radius:10px;overflow:auto}
+.header-logo-preview::before{content:'ตัวอย่าง ' attr(data-device);display:block;font-size:.85rem;color:#526962;margin-bottom:12px}
+.header-logo-preview[hidden]{display:none!important}
+@media(max-width:760px){.brand-logo{width:min(var(--logo-mobile-width,44px),65vw)}}
 </style><header><nav class="wrap"><a class="brand" href="/">{{brandLogo}}<span>{{brand}}</span></a><div class="links"><div id="menuLinks">{{links}}</div></div></nav></header>
 <main><section class="hero"><div class="copy">{{hero}}</div><figure class="arc-gallery" aria-label="ภาพตัวอย่างเสื้อเชิ้ต" tabindex="0"><div class="arc-track"></div></figure></section>
 <p id="loadStatus" role="status"></p><div id="sections"></div></main>

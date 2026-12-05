@@ -239,7 +239,7 @@ test('hero supports bold/normal weights, expanded font sizes, and brand logo/fav
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
   const form = new FormData();
   form.append('metadata', JSON.stringify({
-    brand: 'ตัดเสื้อเชิ้ต',
+    brand: 'ตัดเสื้อเชิ้ต',logoWidth:240,logoMobileWidth:160,
     eyebrow: 'UNIFORM',
     title: 'เสื้อเชิ้ต',
     description: 'สั่งตัดครบวงจร',
@@ -259,12 +259,14 @@ test('hero supports bold/normal weights, expanded font sizes, and brand logo/fav
   const catalog = await (await handle(new Request('https://store.example/api/catalog'), bucket, asset)).json();
   assert.equal(catalog.hero.brand, 'ตัดเสื้อเชิ้ต');
   assert.match(catalog.hero.logo, /^\/media\/.+\.png$/);
+  assert.equal(catalog.hero.logoWidth,240);assert.equal(catalog.hero.logoMobileWidth,160);
   assert.equal(catalog.hero.sizes.title, 260);
   assert.equal(catalog.hero.weights.title, 'bold');
 
   const html = await (await handle(new Request('https://store.example/'), bucket, async p => new Response(p === '/index.html' ? '{{favicon}}{{brandLogo}}{{hero}}{{visitorCount}}' : p))).text();
   assert.match(html, /rel="icon" href="\/media\/.+\.png"/);
   assert.match(html, /class="brand-logo" src="\/media\/.+\.png"/);
+  assert.match(html,/--logo-width:240px;--logo-mobile-width:160px/);
   assert.match(html, /--fs-desktop:260%;--fs-mobile:260%;--fw:700/);
   assert.match(html, /81,500/);
 });
