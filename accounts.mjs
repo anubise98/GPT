@@ -1,3 +1,4 @@
+import {writeLoginHistory} from './login-history.mjs';
 const sessionSeconds=8*3600;
 const bytesHex=bytes=>Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
 const sessionToken=req=>(req.headers.get('cookie')||'').match(/(?:^|;\s*)fw_session=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -35,17 +36,19 @@ export async function writeAccount(bucket,data){
 }
 export async function localLogin(req,bucket,data,ip){
  const username=String(data.username||'').trim().toLowerCase(),password=data.password;
- const deny=()=>new Response('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',{status:401});
+ const audit=(result,role='',reason='')=>writeLoginHistory(bucket,{provider:'local',account:validUsername(username)?username:'',role,result,ip,reason});
+ const deny=async()=>{await audit('failed','','invalid_credentials');return new Response('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง',{status:401})};
  if(!validUsername(username)||typeof password!=='string'||password.length>128)return deny();
  const key='limits/'+await digest((ip||'unknown')+'/'+username);
  const now=Date.now(),limit=await readObject(bucket,key);
- if(limit&&limit.until>now&&limit.count>=8)return new Response('ลองอีกครั้งภายหลัง',{status:429});
+ if(limit&&limit.until>now&&limit.count>=8){await audit('blocked','','rate_limit');return new Response('ลองอีกครั้งภายหลัง',{status:429})}
  const acc=await readObject(bucket,'accounts/'+username);
  const hash=await passwordHash(password,acc?.salt||'unregistered-account');
  if(!acc||hash!==acc.hash){await bucket.put(key,JSON.stringify({count:limit?.until>now?limit.count+1:1,until:limit?.until>now?limit.until:now+900000}));return deny()}
  await bucket.delete(key);
  const token=bytesHex(crypto.getRandomValues(new Uint8Array(32)));
  await bucket.put('sessions/'+await digest(token),JSON.stringify({username,version:acc.version,expiry:now+sessionSeconds*1000}));
+ await audit('success',acc.role);
  return new Response(null,{status:204,headers:{'Cache-Control':'no-store','Set-Cookie':'fw_session='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+sessionSeconds+(new URL(req.url).protocol==='https:'?'; Secure':'')}})
 }
 export async function localLogout(req,bucket){

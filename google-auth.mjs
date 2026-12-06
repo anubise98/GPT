@@ -1,3 +1,4 @@
+import {writeLoginHistory} from './login-history.mjs';
 const enc = new TextEncoder();
 const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
 const un64 = value => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
@@ -36,6 +37,7 @@ export async function googleAuth(request,env,fetcher=fetch){
  if(request.method!=='GET')return response('Method not allowed',405);
  if(!googleReady(env))return response('ยังไม่ได้ตั้งค่าการเข้าสู่ระบบด้วย Google',503,{'Content-Type':'text/plain;charset=utf-8'});
  if(url.origin!==env.AUTH_ORIGIN||url.protocol!=='https:')return response('Invalid origin',400);
+ const audit=(result,account='',role='',reason='')=>writeLoginHistory(env.BUCKET,{provider:'google',account,role,result,ip:request.headers.get('cf-connecting-ip'),reason});
  const redirect=env.AUTH_ORIGIN+'/auth/google/callback';
  if(url.pathname==='/auth/google'){
   const data={state:random(),nonce:random(),verifier:random(),expires:Date.now()+600000};
@@ -57,9 +59,10 @@ export async function googleAuth(request,env,fetcher=fetch){
   await env.BUCKET.put('google-accounts/'+await hash(claims.sub),JSON.stringify({...identity,lastLogin:new Date().toISOString()}));
   const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');
   await env.BUCKET.put('sessions/'+await hash(token),JSON.stringify({...identity,expiry:Date.now()+8*3600000}));
+  await audit('success',claims.email.toLowerCase(),'owner');
   const headers=new Headers({Location:'/admin','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
   headers.append('Set-Cookie',cookie('',0));
   headers.append('Set-Cookie',`fw_session=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=28800`);
   return new Response(null,{status:303,headers});
- }catch{return response(null,303,{Location:'/login?error=google','Set-Cookie':cookie('',0)})}
+ }catch{await audit('failed','','','google_verification_failed');return response(null,303,{Location:'/login?error=google','Set-Cookie':cookie('',0)})}
 }

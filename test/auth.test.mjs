@@ -4,7 +4,7 @@ import {googleAuth,verifyGoogleToken} from '../google-auth.mjs';
 import {writeAccount,localLogin,localIdentity,localLogout} from '../accounts.mjs';
 import worker from '../cloudflare-worker.mjs';
 const origin='https://store.example',owner='owner@gmail.com';
-const env={GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'test-only-secret',GOOGLE_OWNER_EMAIL:owner,AUTH_ORIGIN:origin};
+const env={GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'test-only-secret',GOOGLE_OWNER_EMAIL:owner,AUTH_ORIGIN:origin,BUCKET:bucket()};
 const keys=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const jwk={...await crypto.subtle.exportKey('jwk',keys.publicKey),kid:'test-key',use:'sig'};
 const b64=s=>Buffer.from(s).toString('base64url');
@@ -37,9 +37,11 @@ test('Google authorization binds callback to browser state and uses PKCE',async(
 test('Google owner can log in, create a local admin, revoke its sessions, and log out',async()=>{
  const store=bucket(),config={...env,BUCKET:store};
  const start=await googleAuth(new Request(origin+'/auth/google'),config),target=new URL(start.headers.get('Location'));
- const callback=new Request(origin+'/auth/google/callback?state='+target.searchParams.get('state')+'&code=test-code',{headers:{Cookie:start.headers.get('Set-Cookie').split(';')[0]}});
+ const callback=new Request(origin+'/auth/google/callback?state='+target.searchParams.get('state')+'&code=test-code',{headers:{Cookie:start.headers.get('Set-Cookie').split(';')[0],'cf-connecting-ip':'203.0.113.7'}});
  const done=await googleAuth(callback,config,async url=>url.includes('/token')?Response.json({id_token:await jwt({nonce:target.searchParams.get('nonce')})}):certs());
  assert.equal(done.headers.get('Location'),'/admin');
+ const googleLog=[...store.data.entries()].filter(([k])=>k.startsWith('login-history/')).map(([,v])=>JSON.parse(v));
+ assert.equal(googleLog[0].account,owner);assert.equal(googleLog[0].ip,'203.0.113.7');assert.equal(googleLog[0].result,'success');
  const sessionHeader=done.headers.getSetCookie().find(v=>v.startsWith('fw_session='));
  assert.match(sessionHeader,/Secure; HttpOnly; SameSite=Lax/);
  const session=sessionHeader.split(';')[0];
@@ -61,6 +63,8 @@ test('wrong local passwords are rate limited and no plaintext password is stored
  await writeAccount(store,{username:'admin',password:'test-password-123',role:'admin',create:true});
  for(let i=0;i<8;i++)assert.equal((await localLogin(req,store,{username:'admin',password:'wrong'},'test-ip')).status,401);
  assert.equal((await localLogin(req,store,{username:'admin',password:'test-password-123'},'test-ip')).status,429);
+ const logs=[...store.data.entries()].filter(([k])=>k.startsWith('login-history/')).map(([,v])=>JSON.parse(v));
+ assert.equal(logs.filter(v=>v.result==='failed').length,8);assert.equal(logs.filter(v=>v.result==='blocked').length,1);assert.ok(logs.every(v=>v.ip==='test-ip'));
  assert.ok(![...store.data.values()].some(v=>v.includes('test-password-123')));
 });
 test('deployed Worker rejects ChatGPT identity headers',async()=>{
