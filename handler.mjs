@@ -1,5 +1,5 @@
 import {saveInsight,readInsights} from './insights.mjs';
-import {defaultSeo,validateSeo,seoHead,seoDiscovery,renderFaqHtml} from './seo.mjs';
+import {defaultSeo,validateSeo,seoHead,seoDiscovery,renderTrustHtml,renderGuideHtml} from './seo.mjs';
 import {localIdentity,writeAccount,localLogin,localLogout} from './accounts.mjs';
 const initialCategories=['เชิ้ตออฟฟิศ','เชิ้ตงานบริการ'];
 const initialProducts=['Oxford Stripe','Classic Poplin','Service Camp'].map((name,i)=>({id:'s'+i,name,category:initialCategories[i===2?1:0],price:[590,550,520][i],images:['/assets/'+(i+1)+'.jpg']}));
@@ -487,7 +487,7 @@ async function storefront(bucket,assets,db,requestUrl){
   favicon:'<link id="siteFavicon" rel="icon" href="'+escape(hero.favicon||'/assets/favicon-default.svg')+'">',
   fontUrl:escape(fontUrl),themeStyle,
   visitorCount:'<strong class="vc-num" title="ยอดผู้เข้าชมเว็บไซต์">'+totalViews.toLocaleString('en-US')+'</strong>',
-  title:escape(metadata.title),seoHead:metadata.head,faqHtml:renderFaqHtml(activeSeo),ssrSections,
+  title:escape(metadata.title),seoHead:metadata.head,trustSection:renderTrustHtml(activeSeo),guideSection:renderGuideHtml(activeSeo),ssrSections,
   footerName:escape(footer.name),footerDescription:escape(footer.description),
   links:roots.map(item=>'<a href="'+anchor(item)+'">'+escape(item.name)+'</a>').join(''),
   hero:[['small','eyebrow'],['h1','title'],['p','description'],['a','button']].map(([tag,key])=>{

@@ -5,7 +5,19 @@ export const defaultFaqItems=[
  {q:'ขั้นตอนและระยะเวลาในการสั่งผลิตใช้เวลากี่วัน?',a:'หลังจากเลือกแบบผ้า ส่งโลโก้ และยืนยันใบเสนอราคาพร้อมขนาดไซส์แล้ว ทีมงานจะแจ้งกำหนดส่งมอบที่ชัดเจนและจัดส่งให้ทั่วประเทศ'},
  {q:'ต้องการขอใบเสนอราคาหรือออกเอกสารสำหรับองค์กรทำอย่างไร?',a:'สามารถกดปุ่มขอใบเสนอราคาบนหน้าเว็บ หรือแอด LINE Official เพื่อแจ้งจำนวน แบบผ้า และรายละเอียดองค์กรได้ตลอดเวลา'}
 ];
-export const defaultSeo={enabled:false,title:'',description:'',siteName:'',siteUrl:'',shareImage:'',shareImageAlt:'',verification:'',allowIndexing:true,phone:'',address:'',openingHours:'',sameAs:'',faq:[]};
+export const defaultTrustItems=[
+ {title:'งานตัดเย็บประณีต',desc:'ทรงสวย ใส่สบาย ทนทานทุกการใช้งาน'},
+ {title:'ผ้าให้เลือกกว่า 300 ลาย',desc:'ผ้าสีพื้น ลายริ้ว ลายสก๊อต เกรดพรีเมี่ยม'},
+ {title:'รองรับงานองค์กรครบวงจร',desc:'รับปัก-พิมพ์ลายโลโก้ พร้อมใบเสนอราคา'},
+ {title:'จัดส่งทั่วประเทศ',desc:'ให้คำปรึกษาเรื่องผ้าและไซส์ก่อนผลิต'}
+];
+export const defaultProcessSteps=[
+ {title:'เลือกแบบเสื้อและเนื้อผ้า',desc:'เลือกจากคลังผลงาน ผ้าสีพื้น ผ้าลายริ้ว ผ้าลายสก๊อต หรือผ้าเกรดพรีเมี่ยม'},
+ {title:'ส่งโลโก้และจำนวนไซส์',desc:'แจ้งจำนวนเสื้อ ตารางไซส์ และตำแหน่งปักหรือพิมพ์ลายที่ต้องการ'},
+ {title:'ยืนยันใบเสนอราคา',desc:'รับใบเสนอราคาที่ชัดเจนและสรุปรายละเอียดก่อนเริ่มงานผลิต'},
+ {title:'ผลิตและจัดส่งทั่วประเทศ',desc:'ตัดเย็บประณีต ตรวจสอบคุณภาพทุกตัว พร้อมจัดส่งตรงเวลา'}
+];
+export const defaultSeo={enabled:false,title:'',description:'',siteName:'',siteUrl:'',shareImage:'',shareImageAlt:'',verification:'',allowIndexing:true,phone:'',address:'',openingHours:'',sameAs:'',faq:[],showTrust:true,showGuide:true,trust:[],process:[]};
 const seoEscape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function validateSeo(input){
  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('ข้อมูล SEO ไม่ถูกต้อง');
@@ -38,7 +50,20 @@ export function validateSeo(input){
   if(!q||!a||q.length>200||a.length>800)throw Error('คำถามและคำตอบ FAQ ต้องกรอกให้ครบและไม่ยาวเกินกำหนด');
   result.faq.push({q,a});
  }
+ for(const [key,maxItems,label] of [['trust',6,'จุดเด่นบริการ'],['process',6,'ขั้นตอนสั่งตัด']]){
+  const rawList=input[key]===undefined?[]:input[key];
+  if(!Array.isArray(rawList)||rawList.length>maxItems)throw Error(label+'ใส่ได้ไม่เกิน '+maxItems+' ข้อ');
+  result[key]=[];
+  for(const item of rawList){
+   if(!item||typeof item!=='object')throw Error('รูปแบบ'+label+'ไม่ถูกต้อง');
+   const title=typeof item.title==='string'?item.title.trim():'',desc=typeof item.desc==='string'?item.desc.trim():'';
+   if(!title&&!desc)continue;
+   if(!title||title.length>120||desc.length>260)throw Error('ตรวจสอบข้อความ'+label);
+   result[key].push({title,desc});
+  }
+ }
  for(const key of ['enabled','allowIndexing']){if(typeof input[key]!=='boolean')throw Error('ตรวจสอบสถานะ SEO');result[key]=input[key]}
+ for(const key of ['showTrust','showGuide']){const v=input[key]===undefined?true:input[key];if(typeof v!=='boolean')throw Error('ตรวจสอบสถานะการแสดงผล');result[key]=v}
  if(result.siteUrl){
   let u;try{u=new URL(result.siteUrl)}catch{throw Error('โดเมนหลักต้องเป็น URL แบบ https://example.com')}
   if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||u.pathname!=='/'||!u.hostname.includes('.'))throw Error('กรอกเฉพาะโดเมน HTTPS ไม่ใส่ชื่อหน้า พอร์ต หรือพารามิเตอร์');
@@ -57,6 +82,26 @@ export function activeFaqItems(config){
 }
 export function renderFaqHtml(config){
  return activeFaqItems(config).map((item,i)=>'<details'+(i===0?' open':'')+'><summary>'+seoEscape(item.q)+'</summary><p>'+seoEscape(item.a)+'</p></details>').join('');
+}
+const trustSvgs=[
+ '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+ '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
+ '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 1 0-16 0"/></svg>',
+ '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>'
+];
+export function renderTrustHtml(config){
+ if(config?.showTrust===false)return '';
+ const items=(Array.isArray(config?.trust)&&config.trust.length?config.trust:defaultTrustItems).filter(x=>x&&x.title);
+ if(!items.length)return '';
+ return '<section class="trust-strip" aria-label="จุดเด่นบริการ"><div class="wrap trust-grid">'+items.map((it,i)=>'<div class="trust-item"><i class="trust-icon" aria-hidden="true">'+trustSvgs[i%trustSvgs.length]+'</i><div class="trust-copy"><strong>'+seoEscape(it.title)+'</strong>'+(it.desc?'<span>'+seoEscape(it.desc)+'</span>':'')+'</div></div>').join('')+'</div></section>';
+}
+export function renderProcessHtml(config){
+ const items=(Array.isArray(config?.process)&&config.process.length?config.process:defaultProcessSteps).filter(x=>x&&x.title);
+ return items.map((it,i)=>'<li><b class="process-num">'+(i+1)+'</b><div class="process-copy"><strong>'+seoEscape(it.title)+'</strong>'+(it.desc?'<span>'+seoEscape(it.desc)+'</span>':'')+'</div></li>').join('');
+}
+export function renderGuideHtml(config){
+ if(config?.showGuide===false)return '';
+ return '<section class="seo-guide" id="order-guide" aria-label="ขั้นตอนการสั่งตัดและคำถามที่พบบ่อย"><div class="wrap seo-guide-grid"><div class="seo-card"><h2>ขั้นตอนสั่งตัดเสื้อเชิ้ตยูนิฟอร์ม</h2><p class="seo-sub">บริการครบจบในที่เดียว สำหรับองค์กร บริษัท และทีมงาน</p><ol class="process-steps">'+renderProcessHtml(config)+'</ol><div class="seo-cta-row"><button type="button" id="seoQuoteBtn">ขอใบเสนอราคาทันที</button><a class="btn secondary" href="#contact">ติดต่อสอบถาม / แอด LINE</a></div></div><div class="seo-card"><h2>คำถามที่พบบ่อย (FAQ)</h2><p class="seo-sub">ข้อมูลเบื้องต้นก่อนสั่งทำเสื้อเชิ้ตพนักงานและชุดยูนิฟอร์ม</p><div class="faq-list">'+renderFaqHtml(config)+'</div></div></div></section>';
 }
 export function seoHead(config,fallback,requestUrl,sections=[]){
  const seo={...defaultSeo,...config};

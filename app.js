@@ -555,7 +555,19 @@ function sizeField(form,label,value=100){
  const input=field(form,label+' (%)','number');input.min=40;input.max=300;input.step=1;input.value=value;return input
 }
 function seoPanel(){
- const saved={enabled:false,title:'',description:'',siteName:'',siteUrl:'',shareImage:'',shareImageAlt:'',verification:'',allowIndexing:true,phone:'',address:'',openingHours:'',sameAs:'',faq:[],...data.seo};
+ const saved={enabled:false,title:'',description:'',siteName:'',siteUrl:'',shareImage:'',shareImageAlt:'',verification:'',allowIndexing:true,phone:'',address:'',openingHours:'',sameAs:'',faq:[],showTrust:true,showGuide:true,trust:[],process:[],...data.seo};
+ const defaultTrust=[
+  {title:'งานตัดเย็บประณีต',desc:'ทรงสวย ใส่สบาย ทนทานทุกการใช้งาน'},
+  {title:'ผ้าให้เลือกกว่า 300 ลาย',desc:'ผ้าสีพื้น ลายริ้ว ลายสก๊อต เกรดพรีเมี่ยม'},
+  {title:'รองรับงานองค์กรครบวงจร',desc:'รับปัก-พิมพ์ลายโลโก้ พร้อมใบเสนอราคา'},
+  {title:'จัดส่งทั่วประเทศ',desc:'ให้คำปรึกษาเรื่องผ้าและไซส์ก่อนผลิต'}
+ ];
+ const defaultProcess=[
+  {title:'เลือกแบบเสื้อและเนื้อผ้า',desc:'เลือกจากคลังผลงาน ผ้าสีพื้น ผ้าลายริ้ว ผ้าลายสก๊อต หรือผ้าเกรดพรีเมี่ยม'},
+  {title:'ส่งโลโก้และจำนวนไซส์',desc:'แจ้งจำนวนเสื้อ ตารางไซส์ และตำแหน่งปักหรือพิมพ์ลายที่ต้องการ'},
+  {title:'ยืนยันใบเสนอราคา',desc:'รับใบเสนอราคาที่ชัดเจนและสรุปรายละเอียดก่อนเริ่มงานผลิต'},
+  {title:'ผลิตและจัดส่งทั่วประเทศ',desc:'ตัดเย็บประณีต ตรวจสอบคุณภาพทุกตัว พร้อมจัดส่งตรงเวลา'}
+ ];
  const defaultFaqs=[
   {q:'รับตัดเสื้อเชิ้ตยูนิฟอร์มขั้นต่ำกี่ตัว?',a:'สามารถสอบถามจำนวนและรายละเอียดการสั่งผลิตได้ทันที ทีมงานพร้อมให้คำแนะนำตามงบประมาณและจำนวนพนักงานขององค์กร'},
   {q:'มีเนื้อผ้าตัดเสื้อเชิ้ตอะไรให้เลือกบ้าง?',a:'มีผ้าให้เลือกหลากหลาย ทั้งผ้าสีพื้น ผ้าลายริ้ว ผ้าลายสก๊อต และผ้าเกรดพรีเมี่ยม สวมใส่สบาย ระบายอากาศดี รีดง่าย เหมาะสำหรับงานออฟฟิศและองค์กร'},
@@ -638,6 +650,41 @@ function seoPanel(){
   });
  }
  renderFaqEditor();
+ const blocksSec=section('8. จัดการแถบจุดเด่นบริการ & ขั้นตอนสั่งตัดบนหน้าเว็บ','เปิด-ปิดการแสดงผล และแก้ไขข้อความของแถบจุดเด่นใต้เฮดเดอร์ กับขั้นตอนสั่งตัด 4 ขั้นตอนได้เอง');
+ toggle(blocksSec,'showTrust','แสดงแถบจุดเด่นบริการ (ใต้สไลด์หน้าแรก)','ช่วยเพิ่มความน่าเชื่อถือและคีย์เวิร์ด SEO บนหน้าแรก');
+ let trustDraft=(Array.isArray(saved.trust)&&saved.trust.length?saved.trust:defaultTrust).map(x=>({title:x.title||'',desc:x.desc||''}));
+ const trustWrap=el('div');trustWrap.className='seo-faq-editor';blocksSec.append(trustWrap);
+ const trustActs=el('div');trustActs.className='seo-faq-actions';
+ trustActs.append(btn('+ เพิ่มจุดเด่น',()=>{if(trustDraft.length>=6){$('msg').textContent='ใส่ได้สูงสุด 6 ข้อ';return}trustDraft.push({title:'',desc:''});renderTrustEditor()}),btn('คืนค่ามาตรฐาน 4 ข้อ',()=>{trustDraft=defaultTrust.map(x=>({...x}));renderTrustEditor()}));
+ blocksSec.append(trustActs);
+ function renderTrustEditor(){
+  trustWrap.replaceChildren();
+  trustDraft.forEach((item,idx)=>{
+   const row=el('div');row.className='seo-faq-row';
+   const head=el('div');head.className='seo-faq-row-head';head.append(el('strong','จุดเด่น '+(idx+1)),btn('ลบ',()=>{trustDraft.splice(idx,1);renderTrustEditor()}));
+   const tIn=el('input');tIn.type='text';tIn.maxLength=120;tIn.placeholder='หัวข้อจุดเด่น…';tIn.value=item.title;tIn.oninput=()=>{item.title=tIn.value};
+   const dIn=el('input');dIn.type='text';dIn.maxLength=260;dIn.placeholder='คำอธิบายสั้นๆ…';dIn.value=item.desc;dIn.oninput=()=>{item.desc=dIn.value};
+   row.append(head,tIn,dIn);trustWrap.append(row);
+  });
+ }
+ renderTrustEditor();
+ toggle(blocksSec,'showGuide','แสดงกล่องขั้นตอนสั่งตัด & FAQ (เหนือส่วนท้ายเว็บ)','ช่วยให้ลูกค้าเข้าใจขั้นตอนสั่งผลิตและเพิ่มเนื้อหาให้ Google จัดอันดับได้ดีขึ้น');
+ let processDraft=(Array.isArray(saved.process)&&saved.process.length?saved.process:defaultProcess).map(x=>({title:x.title||'',desc:x.desc||''}));
+ const processWrap=el('div');processWrap.className='seo-faq-editor';blocksSec.append(processWrap);
+ const processActs=el('div');processActs.className='seo-faq-actions';
+ processActs.append(btn('+ เพิ่มขั้นตอน',()=>{if(processDraft.length>=6){$('msg').textContent='ใส่ได้สูงสุด 6 ขั้นตอน';return}processDraft.push({title:'',desc:''});renderProcessEditor()}),btn('คืนค่ามาตรฐาน 4 ขั้นตอน',()=>{processDraft=defaultProcess.map(x=>({...x}));renderProcessEditor()}));
+ blocksSec.append(processActs);
+ function renderProcessEditor(){
+  processWrap.replaceChildren();
+  processDraft.forEach((item,idx)=>{
+   const row=el('div');row.className='seo-faq-row';
+   const head=el('div');head.className='seo-faq-row-head';head.append(el('strong','ขั้นตอนที่ '+(idx+1)),btn('ลบ',()=>{processDraft.splice(idx,1);renderProcessEditor()}));
+   const tIn=el('input');tIn.type='text';tIn.maxLength=120;tIn.placeholder='ชื่อขั้นตอน…';tIn.value=item.title;tIn.oninput=()=>{item.title=tIn.value};
+   const dIn=el('input');dIn.type='text';dIn.maxLength=260;dIn.placeholder='รายละเอียดขั้นตอน…';dIn.value=item.desc;dIn.oninput=()=>{item.desc=dIn.value};
+   row.append(head,tIn,dIn);processWrap.append(row);
+  });
+ }
+ renderProcessEditor();
  const preview=section('ตัวอย่างผลค้นหาบน Google','ตัวอย่างจากข้อมูลที่กำลังกรอก ยังไม่เปลี่ยนหน้าเว็บจนกว่าจะกดบันทึก');
  const previewUrl=el('p'),previewTitle=el('h3'),previewDesc=el('p'),warning=el('p');previewTitle.className='seo-preview-title';preview.append(previewUrl,previewTitle,previewDesc,warning);
  function update(){
@@ -673,6 +720,8 @@ function seoPanel(){
   try{
    const payload=Object.fromEntries(Object.entries(controls).map(([key,node])=>[key,node.type==='checkbox'?node.checked:node.value.trim()]));
    payload.faq=faqDraft.map(x=>({q:x.q.trim(),a:x.a.trim()})).filter(x=>x.q||x.a);
+   payload.trust=trustDraft.map(x=>({title:x.title.trim(),desc:x.desc.trim()})).filter(x=>x.title||x.desc);
+   payload.process=processDraft.map(x=>({title:x.title.trim(),desc:x.desc.trim()})).filter(x=>x.title||x.desc);
    await mutate('seo',payload,'seo');
   }catch(error){$('msg').textContent=error.message;save.disabled=false}
  };

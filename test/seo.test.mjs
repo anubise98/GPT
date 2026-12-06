@@ -85,10 +85,8 @@ test('seoHead renders escaped JSON-LD Organization, WebSite, and FAQPage when en
   assert.equal(parsed['@graph'][2].mainEntity.length, defaultFaqItems.length);
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /class="trust-strip"/);
-  assert.match(html, /id="order-guide"/);
-  assert.match(html, /id="seoQuoteBtn"/);
-  assert.match(html, /class="faq-list"/);
+  assert.match(html, /\{\{trustSection\}\}/);
+  assert.match(html, /\{\{guideSection\}\}/);
 });
 
 test('Local SEO fields, social sameAs, custom FAQ, OfferCatalog, and SSR category summary render and validate properly', async () => {
@@ -120,4 +118,25 @@ test('Local SEO fields, social sameAs, custom FAQ, OfferCatalog, and SSR categor
   const xml = await (await call('/sitemap.xml')).text();
   assert.match(xml, /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
   assert.equal((await call('/api/seo', { ...defaultSeo, sameAs: 'http://insecure.example' })).status, 400);
+});
+
+test('Trust Strip and Order Guide render centered SVG/number markup and support custom edits and show/hide toggles', async () => {
+  const { call } = await setup();
+  const defPage = await (await call('/')).text();
+  assert.match(defPage, /<i class="trust-icon"[^>]*><svg /);
+  assert.match(defPage, /<b class="process-num">1<\/b>/);
+  assert.equal((await call('/api/seo', {
+    ...defaultSeo,
+    showTrust: true,
+    showGuide: true,
+    trust: [{ title: 'งานด่วน 7 วัน', desc: 'ผลิตไวตามกำหนด' }],
+    process: [{ title: 'ทักไลน์ส่งแบบ', desc: 'ประเมินราคาฟรี' }]
+  })).status, 201);
+  const customPage = await (await call('/')).text();
+  assert.ok(customPage.includes('งานด่วน 7 วัน'));
+  assert.ok(customPage.includes('ทักไลน์ส่งแบบ'));
+  assert.equal((await call('/api/seo', { ...defaultSeo, showTrust: false, showGuide: false })).status, 201);
+  const hiddenPage = await (await call('/')).text();
+  assert.ok(!hiddenPage.includes('class="trust-strip"'));
+  assert.ok(!hiddenPage.includes('id="order-guide"'));
 });
