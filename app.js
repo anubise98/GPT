@@ -1531,11 +1531,150 @@ function themePanel(){
   catch(err){$('msg').textContent=err.message;save.disabled=false}
  }
 }
+function securityPanel(){
+ const wrap=el('section');wrap.className='panel';panel.append(wrap);
+ const bar=el('div');bar.className='sec-bar';
+ const tabs=el('div');tabs.className='dash-tabs';
+ let activeDays=7,typeFilter='all',searchText='',lastData=null;
+ const reloadBtn=btn('รีเฟรชข้อมูล',()=>load(activeDays));
+ bar.append(tabs,reloadBtn);
+ const body=el('div');body.className='sec-body';
+ wrap.append(bar,body);
+ const typeInfo={
+  login_failed:{label:'รหัสผ่านผิด',cls:'warn'},
+  login_locked:{label:'ล็อกรหัสผิดซ้ำ (429)',cls:'danger'},
+  inquiry_rate_limited:{label:'สแปมฟอร์ม (429)',cls:'danger'},
+  unauthorized_admin:{label:'เข้าหลังบ้านไม่มีสิทธิ์',cls:'warn'},
+  forbidden_origin:{label:'ส่งคำขอข้ามโดเมน',cls:'danger'},
+  google_auth_denied:{label:'Google Auth ถูกปฏิเสธ',cls:'warn'}
+ };
+ function card(title,value,sub){
+  const c=el('div');c.className='dash-card';c.append(el('h3',title));
+  const n=el('div',value);n.className='dash-num';c.append(n);
+  if(sub){const s=el('div',sub);s.className='dash-sub';c.append(s)}
+  return c
+ }
+ function renderReport(){
+  if(!lastData)return;
+  body.replaceChildren();
+  const cf=lastData.cloudflare||{};
+  const cfHead=el('div');cfHead.className='sec-section-head';
+  cfHead.append(el('h3','สถานะจาก Cloudflare Edge'));
+  const cfBadge=el('span',cf.configured&&!cf.error?'เชื่อมต่อแล้ว':cf.configured?'เชื่อมต่อมีปัญหา':'โหมดบันทึกบนเว็บตัวเอง (ไม่ได้เชื่อม Cloudflare API)');
+  cfBadge.className='dash-badge '+(cf.configured&&!cf.error?'up':'flat');
+  cfHead.append(cfBadge);body.append(cfHead);
+  if(cf.configured&&!cf.error){
+   const cfGrid=el('div');cfGrid.className='dash-grid';
+   const cachePct=cf.requests?Math.round((cf.cached/cf.requests)*100):0;
+   cfGrid.append(
+    card('คำขอทั้งหมด (Cloudflare)',Number(cf.requests||0).toLocaleString('en-US'),'ย้อนหลัง '+lastData.days+' วัน'),
+    card('แคชที่ Cloudflare รับแทน',Number(cf.cached||0).toLocaleString('en-US'),cachePct+'% ของทราฟฟิกทั้งหมด'),
+    card('ภัยคุกคามที่บล็อก (Threats)',Number(cf.threats||0).toLocaleString('en-US'),'สกัดที่หน้าด่านก่อนถึงเว็บ'),
+    card('ยอดเปิดหน้า (Page Views)',Number(cf.pageViews||0).toLocaleString('en-US'),'รวมทุกประเทศ')
+   );
+   body.append(cfGrid);
+   if(cf.topCountries?.length){
+    const cList=el('div');cList.className='sec-chips';
+    for(const c of cf.topCountries){
+     const chip=el('span',c.country+': '+Number(c.requests).toLocaleString('en-US')+(c.threats?' (บล็อก '+c.threats+')':''));
+     chip.className='sec-chip';cList.append(chip);
+    }
+    body.append(cList)
+   }
+  }else{
+   const note=el('div');note.className='sec-cf-note';
+   note.append(el('p',cf.error?('Cloudflare API: '+cf.error):'ระบบ Security Log บนเว็บของเรากำลังบันทึกเหตุการณ์อัตโนมัติ (เช่น เดารหัสผ่านผิด, สแปมฟอร์ม, ยิงเข้าหลังบ้าน, คำขอข้ามโดเมน) ดูได้ทันทีโดยไม่ต้องเข้า Cloudflare'));
+   const details=el('details');
+   const sum=el('summary','วิธีเชื่อมต่อสถิติจาก Cloudflare API มาแสดงเพิ่ม (ตัวเลือกเสริม)');
+   const steps=el('p','1) สร้าง API Token ใน Cloudflare (สิทธิ์ Zone → Analytics → Read)  2) เพิ่ม Secret ชื่อ CF_API_TOKEN และตัวแปร CF_ZONE_ID ใน Cloudflare Worker Settings → Variables and Secrets');
+   details.append(sum,steps);note.append(details);body.append(note);
+  }
+  const evHead=el('div');evHead.className='sec-section-head';
+  evHead.append(el('h3','บันทึกเหตุการณ์ความปลอดภัยบนเว็บ (ย้อนหลัง '+lastData.days+' วัน)'));
+  body.append(evHead);
+  const s=lastData.summary||{};
+  const grid=el('div');grid.className='dash-grid';
+  grid.append(
+   card('เหตุการณ์ทั้งหมด',Number(s.total||0).toLocaleString('en-US'),'บันทึกเก็บสูงสุด 500 รายการล่าสุด'),
+   card('บล็อกสแปม / รัวรหัส (429)',Number(s.rateLimited||0).toLocaleString('en-US'),'เกินโควตาที่ระบบป้องกัน'),
+   card('รหัสผ่านผิด (401)',Number(s.authFailed||0).toLocaleString('en-US'),'พยายามเข้าสู่ระบบบัญชีร้าน'),
+   card('ไม่มีสิทธิ์ / ข้ามโดเมน',Number(s.unauthorized||0).toLocaleString('en-US'),'ยิง API หลังบ้านหรือ Origin ปลอม')
+  );
+  body.append(grid);
+  if(lastData.topIps?.length||lastData.topPaths?.length){
+   const split=el('div');split.className='sec-split';
+   const ipBox=el('div');ipBox.className='dash-card';ipBox.append(el('h3','IP ที่พบเหตุการณ์บ่อยสุด'));
+   if(lastData.topIps?.length){
+    for(const item of lastData.topIps){
+     const row=el('div');row.className='sec-kv';
+     row.append(el('code',item.ip+(item.country?' ('+item.country+')':'')),el('strong',item.count+' ครั้ง'));
+     ipBox.append(row)
+    }
+   }else ipBox.append(el('p','ยังไม่พบ IP ผิดปกติ'));
+   const pathBox=el('div');pathBox.className='dash-card';pathBox.append(el('h3','เส้นทาง (Path) ที่ถูกเรียกบ่อยสุด'));
+   if(lastData.topPaths?.length){
+    for(const item of lastData.topPaths){
+     const row=el('div');row.className='sec-kv';
+     row.append(el('code',item.path),el('strong',item.count+' ครั้ง'));
+     pathBox.append(row)
+    }
+   }else pathBox.append(el('p','ยังไม่มีรายการ'));
+   split.append(ipBox,pathBox);body.append(split);
+  }
+  const filterRow=el('div');filterRow.className='sec-filter-row';
+  const sel=el('select');
+  for(const [k,v] of [['all','ทุกประเภท'],['rate','สแปม / รัวรหัส (429)'],['auth','รหัสผ่านผิด (401)'],['unauth','ไม่มีสิทธิ์ / ข้ามโดเมน']]){const o=el('option',v);o.value=k;sel.append(o)}
+  sel.value=typeFilter;sel.onchange=()=>{typeFilter=sel.value;renderEventsTable()};
+  const search=el('input');search.type='search';search.placeholder='ค้นหา IP, Path หรือรายละเอียด…';search.value=searchText;
+  search.oninput=()=>{searchText=search.value.trim().toLowerCase();renderEventsTable()};
+  filterRow.append(sel,search);body.append(filterRow);
+  const tableWrap=el('div');tableWrap.className='user-table-wrap';
+  const table=el('table');table.className='dash-table user-table';
+  const thead=el('thead'),hr=el('tr');for(const h of ['เวลา','ประเภท','สถานะ','เส้นทาง','IP / ประเทศ','รายละเอียด'])hr.append(el('th',h));thead.append(hr);
+  const tbody=el('tbody');table.append(thead,tbody);tableWrap.append(table);body.append(tableWrap);
+  function renderEventsTable(){
+   tbody.replaceChildren();
+   const rows=(lastData.events||[]).filter(ev=>{
+    if(typeFilter==='rate'&&!['login_locked','inquiry_rate_limited'].includes(ev.type))return false;
+    if(typeFilter==='auth'&&ev.type!=='login_failed')return false;
+    if(typeFilter==='unauth'&&!['unauthorized_admin','forbidden_origin','google_auth_denied'].includes(ev.type))return false;
+    if(searchText){const hay=[ev.ip,ev.country,ev.path,ev.detail,ev.type].filter(Boolean).join(' ').toLowerCase();if(!hay.includes(searchText))return false}
+    return true
+   });
+   if(!rows.length){const tr=el('tr'),td=el('td','ยังไม่พบเหตุการณ์ความปลอดภัยในช่วงเวลานี้ — ระบบปกติ');td.colSpan=6;tr.append(td);tbody.append(tr);return}
+   for(const ev of rows){
+    const tr=el('tr'),info=typeInfo[ev.type]||{label:ev.type,cls:'warn'};
+    tr.append(el('td',new Date(ev.time).toLocaleString('th-TH',{dateStyle:'short',timeStyle:'medium'})));
+    const tTd=el('td'),badge=el('span',info.label);badge.className='sec-badge '+info.cls;tTd.append(badge);tr.append(tTd);
+    tr.append(el('td',String(ev.status||'-')));
+    const pTd=el('td');pTd.append(el('code',ev.method+' '+ev.path));tr.append(pTd);
+    tr.append(el('td',(ev.ip||'ไม่ทราบ IP')+(ev.country?' · '+ev.country:'')));
+    tr.append(el('td',ev.detail||'—'));
+    tbody.append(tr)
+   }
+  }
+  renderEventsTable()
+ }
+ async function load(days){
+  activeDays=days;
+  tabs.replaceChildren();
+  for(const [d,label] of [[1,'24 ชั่วโมง'],[7,'7 วัน'],[30,'30 วัน']]){
+   const b=btn(label,()=>load(d));b.setAttribute('aria-pressed',d===activeDays);tabs.append(b)
+  }
+  body.replaceChildren(el('p','กำลังโหลดข้อมูลความปลอดภัย…'));
+  try{
+   const r=await fetch('/api/security?days='+activeDays,{cache:'no-store'});
+   if(!r.ok)throw Error(await r.text()||'โหลดข้อมูลความปลอดภัยไม่สำเร็จ');
+   lastData=await r.json();renderReport()
+  }catch(err){body.replaceChildren(el('p',err.message))}
+ }
+ load(7)
+}
 const adminGroups=[
  ['ภาพรวม',[['dashboard','สรุปยอดผู้เข้าชม']]],
  ['คลังรูปตามหมวด',[]],
  ['หน้าร้าน',[['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['seo','SEO และการค้นหา'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
- ['ดูแลระบบ',[['users','ผู้ใช้งาน'],['trash','ถังขยะ'],['history','ประวัติการแก้ไข']]]
+ ['ดูแลระบบ',[['users','ผู้ใช้งาน'],['trash','ถังขยะ'],['history','ประวัติการแก้ไข'],['security','Security']]]
 ];
 function renderNavigation(){
  $('adminNav').replaceChildren();
@@ -1566,7 +1705,7 @@ function admin(mode='menus'){
   openPanel(active.textContent);document.title=[active.textContent,brandName()].filter(Boolean).join(' · ');
   if(location.hash!=='#'+mode)history.replaceState(null,'','#'+mode)
   if(mode.startsWith('menu-')){selectedMenuId=mode.slice(5);return menuPanel(true)}
- }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['dashboard','สรุปยอดผู้เข้าชม'],['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['seo','SEO และการค้นหา'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='dashboard')return dashboardPanel();if(mode==='theme')return themePanel();if(mode==='seo')return seoPanel();if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='desktop')return desktopPanel();if(mode==='mobile')return mobilePanel();if(mode==='menus')return menuPanel();if(['users','history','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
+ }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['dashboard','สรุปยอดผู้เข้าชม'],['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['seo','SEO และการค้นหา'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข'],['security','Security']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='dashboard')return dashboardPanel();if(mode==='security')return securityPanel();if(mode==='theme')return themePanel();if(mode==='seo')return seoPanel();if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='desktop')return desktopPanel();if(mode==='mobile')return mobilePanel();if(mode==='menus')return menuPanel();if(['users','history','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
 if(mode==='category'){const name=field(f,'ชื่อหมวดหมู่','text');name.maxLength=80;payload=()=>({name:name.value})}
 if(mode==='product'){const name=field(f,'ชื่อรุ่นเสื้อ','text'),category=field(f,'หมวดหมู่','',data.categories),price=priceField(f),file=fileField(f);name.maxLength=80;payload=async()=>({name:name.value,category:category.value,price:price.value===''?null:price.valueAsNumber,image:await readFile(file)})}
 if(mode==='photo'){const item=field(f,'เพิ่มรูปให้สินค้า','',data.products.map(p=>p.name));const file=fileField(f);payload=async()=>({id:data.products[item.selectedIndex].id,image:await readFile(file)})}

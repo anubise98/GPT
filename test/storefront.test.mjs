@@ -493,3 +493,38 @@ test('security: anti-clickjacking/HSTS headers, visit dedupe per IP, inquiry rat
   assert.match(page.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
   assert.match(page.headers.get('Strict-Transport-Security'), /max-age=31536000/);
 });
+
+test('security panel API logs unauthorized access, forbidden origin, rate limits, and returns report to admin', async () => {
+  const store = new Map();
+  const bucket = {
+    list: async ({ prefix = '' } = {}) => ({
+      objects: [...store.keys()].filter(k => k.startsWith(prefix)).map(key => ({ key }))
+    }),
+    get: async k => store.has(k) ? { json: async () => JSON.parse(store.get(k)), text: async () => store.get(k) } : null,
+    put: async (k, v) => { store.set(k, typeof v === 'string' ? v : String(v)); return {}; },
+    delete: async k => { store.delete(k); }
+  };
+  const origin = 'https://store.example';
+  const unauth = await handle(new Request(origin + '/api/security'), bucket, asset, { ip: '198.51.100.10', country: 'TH' });
+  assert.equal(unauth.status, 401);
+  const cross = await handle(new Request(origin + '/api/visit', { method: 'POST', headers: { Origin: 'https://evil.example' } }), bucket, asset, { ip: '198.51.100.11', country: 'US' });
+  assert.equal(cross.status, 403);
+  const body = { items: 'เสื้อ', org: 'ACME', contact: '0800000000', quantity: 10 };
+  for (let i = 0; i < 6; i++) {
+    await handle(new Request(origin + '/api/inquiry', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), bucket, asset, { ip: '198.51.100.12', country: 'TH' });
+  }
+  const reportRes = await handle(new Request(origin + '/api/security?days=7'), bucket, asset, { owner: 'owner@example.com', email: 'owner@example.com', userId: 'u1' });
+  assert.equal(reportRes.status, 200);
+  const report = await reportRes.json();
+  assert.equal(report.cloudflare.configured, false);
+  assert.equal(report.summary.total, 3);
+  assert.equal(report.summary.rateLimited, 1);
+  assert.equal(report.summary.unauthorized, 2);
+  assert.ok(report.events.some(e => e.type === 'unauthorized_admin' && e.ip === '198.51.100.10'));
+  assert.ok(report.events.some(e => e.type === 'forbidden_origin' && e.ip === '198.51.100.11'));
+  assert.ok(report.events.some(e => e.type === 'inquiry_rate_limited' && e.ip === '198.51.100.12'));
+  const { readFile } = await import('node:fs/promises');
+  const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
+  assert.match(app, /\['security','Security'\]/);
+  assert.match(app, /function securityPanel\(\)/);
+});

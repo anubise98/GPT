@@ -310,6 +310,74 @@ async function hitLimit(bucket,scope,ip,max,windowMs,now=Date.now()){
  await bucket.put(key,JSON.stringify({count:active?prior.count+1:1,until:active?prior.until:now+windowMs}));
  return false
 }
+async function logSecurityEvent(bucket,db,{type,status,method,path,ip,country,detail}={}){
+ const row={id:crypto.randomUUID(),time:Date.now(),type:String(type||'unknown').slice(0,40),status:Number(status)||0,method:String(method||'GET').slice(0,12),path:String(path||'/').slice(0,180),ip:ip?String(ip).slice(0,64):null,country:country?String(country).slice(0,8):null,detail:detail?String(detail).slice(0,200):''};
+ if(db){
+  try{
+   await db.prepare('CREATE TABLE IF NOT EXISTS security_events (id TEXT PRIMARY KEY, time INTEGER NOT NULL, type TEXT NOT NULL, status INTEGER NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL, ip TEXT, country TEXT, detail TEXT)').run();
+   await db.prepare('INSERT INTO security_events (id,time,type,status,method,path,ip,country,detail) VALUES (?,?,?,?,?,?,?,?,?)').bind(row.id,row.time,row.type,row.status,row.method,row.path,row.ip,row.country,row.detail).run();
+   await db.prepare('DELETE FROM security_events WHERE id NOT IN (SELECT id FROM security_events ORDER BY time DESC LIMIT 500)').run();
+   return
+  }catch{}
+ }
+ if(typeof bucket?.put==='function'){
+  try{await bucket.put('security-events/'+row.time+'-'+row.id,JSON.stringify(row))}catch{}
+ }
+}
+async function readCloudflareSecurity(cfToken,cfZoneId,days=7){
+ if(!cfToken||!cfZoneId)return {configured:false};
+ const since=bangkokDay(Date.now()-Math.max(1,days)*86400000),until=bangkokDay(Date.now()+86400000);
+ const query=`query($zoneTag:String!,$since:Date!,$until:Date!){viewer{zones(filter:{zoneTag:$zoneTag}){httpRequests1dGroups(limit:31,filter:{date_geq:$since,date_lt:$until}){dimensions{date}sum{requests cachedRequests threats pageViews countryMap{clientCountryName requests threats}}}}}}`;
+ try{
+  const res=await fetch('https://api.cloudflare.com/client/v4/graphql',{method:'POST',headers:{'Authorization':'Bearer '+cfToken,'Content-Type':'application/json'},body:JSON.stringify({query,variables:{zoneTag:cfZoneId,since,until}}),signal:AbortSignal.timeout(4000)});
+  if(!res.ok)return {configured:true,error:'Cloudflare API ตอบกลับ '+res.status};
+  const payload=await res.json();
+  if(payload.errors?.length)return {configured:true,error:payload.errors[0].message||'อ่านข้อมูล Cloudflare ไม่สำเร็จ'};
+  const groups=payload.data?.viewer?.zones?.[0]?.httpRequests1dGroups||[];
+  let requests=0,cached=0,threats=0,pageViews=0;
+  const countries=new Map();
+  for(const g of groups){
+   const s=g.sum||{};
+   requests+=Number(s.requests)||0;cached+=Number(s.cachedRequests)||0;threats+=Number(s.threats)||0;pageViews+=Number(s.pageViews)||0;
+   for(const c of s.countryMap||[]){
+    const k=c.clientCountryName||'Unknown',cur=countries.get(k)||{country:k,requests:0,threats:0};
+    cur.requests+=Number(c.requests)||0;cur.threats+=Number(c.threats)||0;countries.set(k,cur);
+   }
+  }
+  const topCountries=[...countries.values()].sort((a,b)=>(b.threats-a.threats)||(b.requests-a.requests)).slice(0,6);
+  return {configured:true,requests,cached,threats,pageViews,topCountries}
+ }catch(err){return {configured:true,error:'เชื่อมต่อ Cloudflare API ไม่สำเร็จ'}}
+}
+async function readSecurityReport(bucket,db,days=7,cfToken='',cfZoneId=''){
+ const span=[1,7,30].includes(days)?days:7,cutoff=Date.now()-span*86400000;
+ let rows=[];
+ if(db){
+  try{
+   await db.prepare('CREATE TABLE IF NOT EXISTS security_events (id TEXT PRIMARY KEY, time INTEGER NOT NULL, type TEXT NOT NULL, status INTEGER NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL, ip TEXT, country TEXT, detail TEXT)').run();
+   const res=await db.prepare('SELECT id,time,type,status,method,path,ip,country,detail FROM security_events WHERE time >= ? ORDER BY time DESC LIMIT 200').bind(cutoff).all();
+   rows=res.results||[];
+  }catch{}
+ }else{
+  try{rows=(await readEvents(bucket,'security-events/')).filter(r=>r&&r.time>=cutoff).sort((a,b)=>b.time-a.time).slice(0,200)}catch{}
+ }
+ const summary={total:rows.length,rateLimited:0,authFailed:0,unauthorized:0};
+ const ipMap=new Map(),pathMap=new Map();
+ for(const r of rows){
+  if(['login_locked','inquiry_rate_limited'].includes(r.type))summary.rateLimited++;
+  else if(r.type==='login_failed')summary.authFailed++;
+  else if(['unauthorized_admin','forbidden_origin','google_auth_denied'].includes(r.type))summary.unauthorized++;
+  if(r.ip){
+   const cur=ipMap.get(r.ip)||{ip:r.ip,country:r.country||'',count:0,lastSeen:r.time};
+   cur.count++;if(!cur.country&&r.country)cur.country=r.country;if(r.time>cur.lastSeen)cur.lastSeen=r.time;
+   ipMap.set(r.ip,cur);
+  }
+  const p=r.path||'/';pathMap.set(p,(pathMap.get(p)||0)+1);
+ }
+ const topIps=[...ipMap.values()].sort((a,b)=>b.count-a.count).slice(0,8);
+ const topPaths=[...pathMap.entries()].map(([path,count])=>({path,count})).sort((a,b)=>b.count-a.count).slice(0,8);
+ const cloudflare=await readCloudflareSecurity(cfToken,cfZoneId,span);
+ return {days:span,summary,topIps,topPaths,events:rows.slice(0,100),cloudflare}
+}
 async function recordVisit(bucket,db,now=Date.now()){
  const day=bangkokDay(now);
  if(db){
@@ -459,29 +527,37 @@ async function routeRequest(req,bucket,assets,context={}){
   return saved?privateJson({ok:true}):reply('Invalid event or analytics unavailable',400)
  }
  if(req.method==='POST'&&path==='/api/visit'){
-  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
+  if(req.headers.get('Origin')!==url.origin){
+   await logSecurityEvent(bucket,context.db,{type:'forbidden_origin',status:403,method:req.method,path,ip:context.ip,country:context.country,detail:'Origin mismatch: '+(req.headers.get('Origin')||'none')});
+   return reply('ไม่มีสิทธิ์',403);
+  }
   if(await hitLimit(bucket,'visit',context.ip,1,1800000))return privateJson({total:await readTotalViews(bucket,context.db),deduped:true});
   return privateJson(await recordVisit(bucket,context.db))
  }
  const adminRoute=['/admin','/manage','/admin/classic'].includes(path.replace(/\/$/,''));
  if(['/workspace.html','/classic.html'].includes(path))return reply('',404);
- const protectedRead=adminRoute||['/api/preview-queue','/api/users','/api/requests','/api/trash','/api/local-users','/api/history','/api/analytics'].includes(path);
+ const protectedRead=adminRoute||['/api/preview-queue','/api/users','/api/requests','/api/trash','/api/local-users','/api/history','/api/analytics','/api/security'].includes(path);
  const check=protectedRead||path==='/api/session'||(req.method==='POST'&&!['/api/inquiry','/api/login','/api/logout'].includes(path));
  const local=check?await localIdentity(req,bucket,context.googleOwner):null;
  const email=local?(local.email||'local:'+local.username):normalizeEmail(context.email),owner=normalizeEmail(context.owner);
  // The owner's identity and local roles are already verified for these read-only routes.
- const directRoleRead=req.method==='GET'&&(local||context.userId&&email&&email===owner)&&(adminRoute||['/api/session','/api/local-users','/api/analytics'].includes(path));
+ const directRoleRead=req.method==='GET'&&(local||context.userId&&email&&email===owner)&&(adminRoute||['/api/session','/api/local-users','/api/analytics','/api/security'].includes(path));
  const events=check&&!directRoleRead&&(local||context.userId)&&email?await readEvents(bucket):[];
  const users=memberships(events,owner),role=local?local.role:context.userId&&email?users.get(email):null;
  const allowed=role==='owner'||role==='admin';
  if(path==='/api/session'&&req.method==='GET')return privateJson({admin:allowed,local:!!local,provider:local?.provider||'local',role:role||null});
  if(check&&!allowed&&adminRoute){const page=await assets('/login.html');const headers=new Headers(page.headers);headers.set('Cache-Control','private, no-store');return new Response(page.body,{headers})}
- if(check&&!allowed)return new Response('เฉพาะผู้ดูแลร้านที่ลงชื่อเข้าใช้',{status:context.userId?403:401,headers:{'Content-Type':'text/plain;charset=UTF-8','Cache-Control':'private, no-store'}});
+ if(check&&!allowed){
+  const status=context.userId?403:401;
+  await logSecurityEvent(bucket,context.db,{type:'unauthorized_admin',status,method:req.method,path,ip:context.ip,country:context.country,detail:email||'ไม่ได้ลงชื่อเข้าใช้'});
+  return new Response('เฉพาะผู้ดูแลร้านที่ลงชื่อเข้าใช้',{status,headers:{'Content-Type':'text/plain;charset=UTF-8','Cache-Control':'private, no-store'}});
+ }
  if(maintenance){
   if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
   return privateJson(await purgeExpired(bucket))
  }
  if(req.method==='GET'&&path==='/api/analytics')return privateJson({...await readVisitStats(bucket,context.db),insights:await readInsights(context.db,Number(url.searchParams.get('days')))});
+ if(req.method==='GET'&&path==='/api/security')return privateJson(await readSecurityReport(bucket,context.db,Number(url.searchParams.get('days')),context.cfToken,context.cfZoneId));
  if(req.method==='GET'&&path==='/api/local-users')return privateJson((await readEvents(bucket,'accounts/')).map(({username,role,createdAt,updatedAt})=>({username,role,createdAt:createdAt||null,updatedAt:updatedAt||null})));
  if(req.method==='GET'&&path==='/api/trash'){
   const trash=new Map();records(events,trash);return privateJson([...trash.values()].filter(t=>Date.now()<t.expires).map(({snapshot,...item})=>item).reverse())
@@ -503,7 +579,10 @@ async function routeRequest(req,bucket,assets,context={}){
  }
  if(req.method==='GET'){if(/^\/media\/[\w-]+\.(jpeg|png|webp)$/.test(path)){const {media}=await publicSnapshot(bucket);if(!media.has(path))return reply('',404);const preview=url.searchParams.get('size')==='preview'&&await bucket.get(previewKey(path));const obj=preview||await bucket.get(path.slice(1));const cacheHeader='public, max-age=604800, stale-while-revalidate=2592000';if(obj?.httpEtag&&req.headers.get('If-None-Match')===obj.httpEtag)return new Response(null,{status:304,headers:{ETag:obj.httpEtag,'Cache-Control':cacheHeader}});return obj?new Response(obj.body,{headers:{...(obj.httpEtag?{ETag:obj.httpEtag}:{}),'Content-Type':preview?'image/webp':'image/'+path.split('.').pop(),'Cache-Control':cacheHeader,'X-Content-Type-Options':'nosniff'}}):reply('',404)}return assets(path)}
  if(req.method!=='POST'||!['/api/favicon','/api/section-order','/api/section-lock','/api/seo','/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/slide-order','/api/mobile-display','/api/theme','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
- if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
+ if(req.headers.get('Origin')!==url.origin){
+  await logSecurityEvent(bucket,context.db,{type:'forbidden_origin',status:403,method:req.method,path,ip:context.ip,country:context.country,detail:'Origin mismatch: '+(req.headers.get('Origin')||'none')});
+  return reply('ไม่มีสิทธิ์',403);
+ }
  const contentType=req.headers.get('Content-Type')||'';
  const multipart=contentType.startsWith('multipart/form-data')&&['/api/favicon','/api/photo-preview','/api/hero','/api/product','/api/photo','/api/section-photo','/api/section-content','/api/slide','/api/edit'].includes(path);
  if(!multipart&&!contentType.startsWith('application/json'))return reply('',415);
@@ -536,13 +615,20 @@ async function routeRequest(req,bucket,assets,context={}){
   const small=await decodeImage(data.image);if(small?.type!=='webp')return reply('',400);
   await bucket.put(previewKey(data.src),small.bytes);return reply('',200)
  }
- if(path==='/api/login')return localLogin(req,bucket,data,context.ip);
+ if(path==='/api/login'){
+  const res=await localLogin(req,bucket,data,context.ip);
+  if(res.status===401||res.status===429)await logSecurityEvent(bucket,context.db,{type:res.status===429?'login_locked':'login_failed',status:res.status,method:req.method,path,ip:context.ip,country:context.country,detail:'username: '+String(data.username||'').trim().toLowerCase().slice(0,40)});
+  return res
+ }
  if(path==='/api/logout')return localLogout(req,bucket);
  if(path==='/api/inquiry'){
   const clean=(key,max)=>typeof data[key]==='string'&&data[key].trim().length<=max?data[key].trim():'';
   const items=clean('items',1500),org=clean('org',160),contact=clean('contact',200),quantity=data.quantity;
   if(!items||!org||!contact||!Number.isSafeInteger(quantity)||quantity<1)return reply('กรุณากรอกรายการ จำนวน ชื่อองค์กร และช่องทางติดต่อให้ครบ',400);
-  if(await hitLimit(bucket,'inquiry',context.ip,5,600000))return reply('ส่งคำขอบ่อยเกินไป กรุณาลองใหม่ภายหลัง',429);
+  if(await hitLimit(bucket,'inquiry',context.ip,5,600000)){
+   await logSecurityEvent(bucket,context.db,{type:'inquiry_rate_limited',status:429,method:req.method,path,ip:context.ip,country:context.country,detail:'ส่งฟอร์มขอใบเสนอราคาเกิน 5 ครั้ง/10 นาที'});
+   return reply('ส่งคำขอบ่อยเกินไป กรุณาลองใหม่ภายหลัง',429);
+  }
   const id=crypto.randomUUID(),time=new Date();
   await bucket.put('inquiries/'+time.getTime()+'-'+id,JSON.stringify({id,time:time.toISOString(),items,org,contact,quantity}));
   return privateJson({id})
