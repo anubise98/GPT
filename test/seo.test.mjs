@@ -66,3 +66,58 @@ test('SEO settings survive catalog checkpoint compaction',async()=>{
  await call('/api/seo',config);await purgeExpired(bucket);
  assert.deepEqual((await(await call('/api/catalog')).json()).seo,config);
 });
+
+test('seoHead renders escaped JSON-LD Organization, WebSite, and FAQPage when enabled and index.html includes Trust Strip and FAQ', async () => {
+  const { seoHead, defaultFaqItems } = await import('../seo.mjs');
+  const off = seoHead({ enabled: false }, { title: 'Shop', brand: 'Shop' }, 'https://www.shirtdd.com/');
+  assert.equal(off.head, '');
+  const on = seoHead({ enabled: true, title: 'SHIRT DEE DEE', description: 'รับตัดเสื้อเชิ้ต <script>', siteName: 'SHIRT DEE DEE', siteUrl: 'https://www.shirtdd.com', shareImage: '/media/test.jpeg', allowIndexing: true }, { title: 'Shop', brand: 'SHIRT DEE DEE' }, 'https://www.shirtdd.com/');
+  assert.match(on.head, /<script type="application\/ld\+json">/);
+  assert.ok(!on.head.includes('<script></script>'));
+  const m = on.head.match(/<script type="application\/ld\+json">([^<]+)<\/script>/);
+  assert.ok(m);
+  const parsed = JSON.parse(m[1]);
+  assert.equal(parsed['@context'], 'https://schema.org');
+  assert.equal(parsed['@graph'].length, 3);
+  assert.deepEqual(parsed['@graph'][0]['@type'], ['ClothingStore', 'Organization']);
+  assert.equal(parsed['@graph'][1]['@type'], 'WebSite');
+  assert.equal(parsed['@graph'][2]['@type'], 'FAQPage');
+  assert.equal(parsed['@graph'][2].mainEntity.length, defaultFaqItems.length);
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /class="trust-strip"/);
+  assert.match(html, /id="order-guide"/);
+  assert.match(html, /id="seoQuoteBtn"/);
+  assert.match(html, /class="faq-list"/);
+});
+
+test('Local SEO fields, social sameAs, custom FAQ, OfferCatalog, and SSR category summary render and validate properly', async () => {
+  const { call } = await setup();
+  const res = await call('/api/seo', {
+    ...defaultSeo,
+    enabled: true,
+    allowIndexing: true,
+    title: 'SHIRT DEE DEE | รับตัดเสื้อเชิ้ตยูนิฟอร์ม',
+    description: 'รับตัดเสื้อเชิ้ตยูนิฟอร์ม เสื้อเชิ้ตพนักงานองค์กร เลือกผ้าได้กว่า 300 ลาย',
+    siteName: 'SHIRT DEE DEE',
+    siteUrl: 'https://www.shirtdd.com',
+    phone: '081-234-5678',
+    address: 'เขตจตุจักร กรุงเทพมหานคร 10900',
+    openingHours: 'Mo-Sa 08:30-17:30',
+    sameAs: 'https://line.me/R/ti/p/@shirtdd\nhttps://www.facebook.com/shirtdd',
+    faq: [{ q: 'สั่งตัดขั้นต่ำกี่ตัว?', a: 'เริ่มต้น 20 ตัวขึ้นไป' }]
+  });
+  assert.equal(res.status, 201);
+  const page = await (await call('/')).text();
+  assert.ok(page.includes('<summary>สั่งตัดขั้นต่ำกี่ตัว?</summary><p>เริ่มต้น 20 ตัวขึ้นไป</p>'));
+  assert.ok(page.includes('"ClothingStore"'));
+  assert.ok(page.includes('"081-234-5678"'));
+  assert.ok(page.includes('"OfferCatalog"'));
+  assert.ok(page.includes('"https://line.me/R/ti/p/@shirtdd"'));
+  assert.ok(page.includes('<section class="catalog"><div class="wrap"><h2>'));
+  const robots = await (await call('/robots.txt')).text();
+  assert.ok(robots.includes('Disallow: /admin'));
+  const xml = await (await call('/sitemap.xml')).text();
+  assert.match(xml, /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+  assert.equal((await call('/api/seo', { ...defaultSeo, sameAs: 'http://insecure.example' })).status, 400);
+});

@@ -1,5 +1,5 @@
 import {saveInsight,readInsights} from './insights.mjs';
-import {defaultSeo,validateSeo,seoHead,seoDiscovery} from './seo.mjs';
+import {defaultSeo,validateSeo,seoHead,seoDiscovery,renderFaqHtml} from './seo.mjs';
 import {localIdentity,writeAccount,localLogin,localLogout} from './accounts.mjs';
 const initialCategories=['เชิ้ตออฟฟิศ','เชิ้ตงานบริการ'];
 const initialProducts=['Oxford Stripe','Classic Poplin','Service Camp'].map((name,i)=>({id:'s'+i,name,category:initialCategories[i===2?1:0],price:[590,550,520][i],images:['/assets/'+(i+1)+'.jpg']}));
@@ -475,13 +475,20 @@ async function storefront(bucket,assets,db,requestUrl){
  const logo=hero.logo?escape(hero.logo):'';
  const activeSeo={...catalog.seo};
  if(activeSeo.shareImage?.startsWith('/media/')&&!mediaIn(catalog,new Map()).has(activeSeo.shareImage))activeSeo.shareImage='';
- const metadata=seoHead(activeSeo,{title:brand||hero.title||'หน้าร้าน',description:hero.description,brand},requestUrl);
+ const metadata=seoHead(activeSeo,{title:brand||hero.title||'หน้าร้าน',description:hero.description,brand},requestUrl,sections);
+ const ssrSections=roots.map(root=>{
+  const kids=sections.filter(s=>s.parentId===root.id);
+  const subList=kids.length?'<p>'+kids.map(k=>escape(k.name)).join(' · ')+'</p>':'';
+  const bodyText=root.text?'<p>'+escape(root.text.slice(0,400))+'</p>':'';
+  return '<section class="catalog"><div class="wrap"><h2>'+escape(root.name)+'</h2>'+subList+bodyText+'</div></section>';
+ }).join('');
  const parts={
   brand:escape(brand),brandLogo:logo?'<img class="brand-logo" src="'+logo+'" alt="" style="--logo-width:'+(hero.logoWidth??44)+'px;--logo-mobile-width:'+(hero.logoMobileWidth??44)+'px">':'',
   favicon:'<link id="siteFavicon" rel="icon" href="'+escape(hero.favicon||'/assets/favicon-default.svg')+'">',
   fontUrl:escape(fontUrl),themeStyle,
   visitorCount:'<strong class="vc-num" title="ยอดผู้เข้าชมเว็บไซต์">'+totalViews.toLocaleString('en-US')+'</strong>',
-  title:escape(metadata.title),seoHead:metadata.head,footerName:escape(footer.name),footerDescription:escape(footer.description),
+  title:escape(metadata.title),seoHead:metadata.head,faqHtml:renderFaqHtml(activeSeo),ssrSections,
+  footerName:escape(footer.name),footerDescription:escape(footer.description),
   links:roots.map(item=>'<a href="'+anchor(item)+'">'+escape(item.name)+'</a>').join(''),
   hero:[['small','eyebrow'],['h1','title'],['p','description'],['a','button']].map(([tag,key])=>{
    const link=tag==='a'?' class="btn" href="'+(roots.length?anchor(roots[0]):'#sections')+'"':'';

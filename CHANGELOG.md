@@ -4,6 +4,16 @@
 
 ---
 
+## v1.25 — 2026-12-06
+**อัปเกรดระบบ SEO เต็มรูปแบบ (ฟรี 100%): SEO Health Score, Auto-fill, Local SEO Schema, จัดการ FAQ จากหลังบ้าน, SSR Category Summary และ Trust Strip**
+- **คะแนนความพร้อม SEO (0–100%) + ปุ่มเติมค่าแนะนำอัตโนมัติ (`/admin#seo`):** ตรวจเช็ก 8 จุดสำคัญแบบเรียลไทม์ พร้อมปุ่ม **เติมค่าแนะนำ SEO อัตโนมัติ** ที่กรอก Title, Description, Canonical, รูปแชร์ และ Alt ให้ทันทีในคลิกเดียว
+- **ข้อมูลร้านสำหรับ Local SEO (`ClothingStore` + `OfferCatalog` Schema):** เพิ่มช่องกรอกเบอร์โทร, ที่อยู่ร้าน, เวลาทำการ และลิงก์โซเชียล (`LINE / Facebook / Instagram`) ในหลังบ้าน และดึงชื่อหมวดหมู่ผ้า/สินค้าของร้านเข้า `OfferCatalog` JSON-LD อัตโนมัติ
+- **จัดการคำถามที่พบบ่อย (FAQ) ได้เองจากหลังบ้าน:** เพิ่ม/แก้ไข/ลบ FAQ ได้สูงสุด 15 ข้อ (หรือคืนค่ามาตรฐาน 5 ข้อ) โดยอัปเดตทั้งหน้าเว็บจริง (SSR) และ `FAQPage` JSON-LD ให้ตรงกัน 100%
+- **SSR Category Summary, Trust Strip 4 ข้อ, ขั้นตอนสั่งตัด 4 ขั้นตอน และ `alt` รูปภาพ:** ส่งหัวข้อและรายละเอียดหมวดหมู่ให้ Googlebot อ่านได้ตั้งแต่ HTML แรก พร้อมอัปเกรด `robots.txt` (กัน `/admin`, `/manage`, `/login`) และ `sitemap.xml` (เพิ่ม `<lastmod>`)
+- ไฟล์ที่แก้ไข: `seo.mjs`, `handler.mjs`, `index.html`, `app.js`, `workspace.html`, `test/seo.test.mjs`, `CHANGELOG.md`
+
+---
+
 ## v1.24.2 — 2026-12-06
 **แก้คำสั่ง Cloudflare GraphQL API และแสดงรายละเอียดสาเหตุ Error ชัดเจนในหน้า Security**
 - ปรับคำสั่ง GraphQL เป็นแบบส่งค่า `zoneTag` และวันที่โดยตรงหลังตรวจสอบรูปแบบ (แก้ปัญหาตัวแปร GraphQL scalar type ไม่ตรงจนได้ HTTP 400) และตัดช่องว่างหัว-ท้ายของ `CF_API_TOKEN`/`CF_ZONE_ID` อัตโนมัติ

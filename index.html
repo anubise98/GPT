@@ -130,7 +130,37 @@ header,footer{background:var(--bg,#fafaf6);border-color:var(--border,#cbd1cb)}
 .header-logo-preview::before{content:'ตัวอย่าง ' attr(data-device);display:block;font-size:.85rem;color:#526962;margin-bottom:12px}
 .header-logo-preview[hidden]{display:none!important}
 @media(max-width:760px){.brand-logo{width:min(var(--logo-mobile-width,44px),65vw)}}
+.trust-strip{background:var(--surface,#fff);border-bottom:1px solid var(--border,#cbd5ce);padding:18px 0}
+.trust-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.trust-item{display:flex;align-items:flex-start;gap:10px;padding:6px 4px}
+.trust-icon{flex:none;width:36px;height:36px;border-radius:10px;background:var(--hero-bg,#e6ebdf);color:var(--primary,#163444);display:grid;place-items:center;font-weight:700;font-size:1rem}
+.trust-item strong{display:block;font-size:.96rem;color:var(--ink,#152e3b);line-height:1.35}
+.trust-item span{display:block;font-size:.84rem;color:var(--ink,#152e3b);opacity:.78;line-height:1.4;margin-top:2px}
+.seo-guide{padding:44px 0 54px;border-top:1px solid var(--border,#d8dfd5);background:linear-gradient(180deg,var(--bg,#fafaf6),var(--hero-bg,#e6ebdf) 140%)}
+.seo-guide-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;align-items:start}
+.seo-card{background:var(--surface,#fff);border:1px solid var(--border,#cbd5ce);border-radius:14px;padding:24px}
+.seo-card h2{margin:0 0 6px;font-size:clamp(1.25rem,2vw,1.6rem);color:var(--ink,#152e3b)}
+.seo-card .seo-sub{margin:0 0 18px;font-size:.94rem;color:var(--ink,#152e3b);opacity:.8}
+.process-steps{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.process-steps li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;align-items:start;padding:10px 12px;border-radius:10px;background:var(--bg,#fafaf6);border:1px solid var(--border,#dce3dd)}
+.process-num{width:34px;height:34px;border-radius:999px;background:var(--primary,#163444);color:var(--primary-ink,#fff);display:grid;place-items:center;font-weight:700;font-size:.92rem}
+.process-steps strong{display:block;color:var(--ink,#152e3b);font-size:.98rem}
+.process-steps span{display:block;color:var(--ink,#152e3b);opacity:.82;font-size:.88rem;margin-top:2px}
+.seo-cta-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.seo-cta-row a.btn,.seo-cta-row button{border-radius:999px;padding:10px 22px;font-size:.95rem}
+.seo-cta-row a.btn.secondary{background:transparent;color:var(--primary,#163444);border-color:var(--primary,#163444)}
+.faq-list{display:grid;gap:10px}
+.faq-list details{border:1px solid var(--border,#d2dcd5);border-radius:10px;background:var(--bg,#fafaf6);padding:12px 14px}
+.faq-list summary{cursor:pointer;font-weight:600;color:var(--ink,#152e3b);list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.faq-list summary::-webkit-details-marker{display:none}
+.faq-list summary::after{content:'+';font-size:1.15rem;color:var(--primary,#163444);font-weight:700;flex:none}
+.faq-list details[open] summary::after{content:'−'}
+.faq-list details p{margin:10px 0 2px;font-size:.92rem;line-height:1.6;color:var(--ink,#152e3b);opacity:.88}
+@media(max-width:900px){.trust-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.seo-guide-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.trust-grid{grid-template-columns:minmax(0,1fr)}.seo-card{padding:18px}}
 </style><header><nav class="wrap"><a class="brand" href="/">{{brandLogo}}<span>{{brand}}</span></a><div class="links"><div id="menuLinks">{{links}}</div></div></nav></header>
 <main><section class="hero"><div class="copy">{{hero}}</div><figure class="arc-gallery" aria-label="ภาพตัวอย่างเสื้อเชิ้ต" tabindex="0"><div class="arc-track"></div></figure></section>
-<p id="loadStatus" role="status"></p><div id="sections"></div></main>
+<section class="trust-strip" aria-label="จุดเด่นบริการ"><div class="wrap trust-grid"><div class="trust-item"><span class="trust-icon" aria-hidden="true">✓</span><div><strong>งานตัดเย็บประณีต</strong><span>ทรงสวย ใส่สบาย ทนทานทุกการใช้งาน</span></div></div><div class="trust-item"><span class="trust-icon" aria-hidden="true">◈</span><div><strong>ผ้าให้เลือกกว่า 300 ลาย</strong><span>ผ้าสีพื้น ลายริ้ว ลายสก๊อต เกรดพรีเมี่ยม</span></div></div><div class="trust-item"><span class="trust-icon" aria-hidden="true">★</span><div><strong>รองรับงานองค์กรครบวงจร</strong><span>รับปัก-พิมพ์ลายโลโก้ พร้อมใบเสนอราคา</span></div></div><div class="trust-item"><span class="trust-icon" aria-hidden="true">↗</span><div><strong>จัดส่งทั่วประเทศ</strong><span>ให้คำปรึกษาเรื่องผ้าและไซส์ก่อนผลิต</span></div></div></div></section>
+<p id="loadStatus" role="status"></p><div id="sections">{{ssrSections}}</div>
+<section class="seo-guide" id="order-guide" aria-label="ขั้นตอนการสั่งตัดและคำถามที่พบบ่อย"><div class="wrap seo-guide-grid"><div class="seo-card"><h2>ขั้นตอนสั่งตัดเสื้อเชิ้ตยูนิฟอร์ม</h2><p class="seo-sub">บริการครบจบในที่เดียว สำหรับองค์กร บริษัท และทีมงาน</p><ol class="process-steps"><li><span class="process-num">1</span><div><strong>เลือกแบบเสื้อและเนื้อผ้า</strong><span>เลือกจากคลังผลงาน ผ้าสีพื้น ผ้าลายริ้ว ผ้าลายสก๊อต หรือผ้าเกรดพรีเมี่ยม</span></div></li><li><span class="process-num">2</span><div><strong>ส่งโลโก้และจำนวนไซส์</strong><span>แจ้งจำนวนเสื้อ ตารางไซส์ และตำแหน่งปักหรือพิมพ์ลายที่ต้องการ</span></div></li><li><span class="process-num">3</span><div><strong>ยืนยันใบเสนอราคา</strong><span>รับใบเสนอราคาที่ชัดเจนและสรุปรายละเอียดก่อนเริ่มงานผลิต</span></div></li><li><span class="process-num">4</span><div><strong>ผลิตและจัดส่งทั่วประเทศ</strong><span>ตัดเย็บประณีต ตรวจสอบคุณภาพทุกตัว พร้อมจัดส่งตรงเวลา</span></div></li></ol><div class="seo-cta-row"><button type="button" id="seoQuoteBtn">ขอใบเสนอราคาทันที</button><a class="btn secondary" href="#contact">ติดต่อสอบถาม / แอด LINE</a></div></div><div class="seo-card"><h2>คำถามที่พบบ่อย (FAQ)</h2><p class="seo-sub">ข้อมูลเบื้องต้นก่อนสั่งทำเสื้อเชิ้ตพนักงานและชุดยูนิฟอร์ม</p><div class="faq-list">{{faqHtml}}</div></div></div></section></main>
 <footer><div class="wrap row"><div><a class="brand" id="footerName" href="/">{{footerName}}</a><div id="footerDescription">{{footerDescription}}</div></div><div id="visitorCounter" class="visitor-counter">{{visitorCount}}</div></div></footer><button type="button" id="backToTop" aria-label="กลับขึ้นด้านบน" title="กลับขึ้นด้านบน" hidden></button><dialog id="modal"><button class="close" aria-label="ปิด">×</button><div id="panel" class="panel"></div><p id="msg" class="status" role="status"></p></dialog><script type="application/json" id="initialCatalog">{{catalog}}</script><script src="/app.js"></script></html>

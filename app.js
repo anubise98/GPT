@@ -295,7 +295,7 @@ function renderSections(){
      moreWrap.append(moreBtn);
      function appendBatch(){
      const next=item.images.slice(shown,shown+pageSize);
-     for(const image of next){const figure=el('figure');const label=image.caption||item.name;const zoom=btn('',()=>showGalleryImage(image.src,label,image.detail,zoom.querySelector('img')));zoom.className='photo-zoom';zoom.append(photo(image.src,label));figure.append(zoom);if(image.caption)figure.append(el('figcaption',image.caption));grid.append(figure)}
+     for(const [offset,image] of next.entries()){const figure=el('figure');const label=image.caption||item.name;const bName=brandName();const alt=image.caption?(image.caption+' — '+item.name+(bName?' | '+bName:'')):(item.name+' ตัวอย่างที่ '+(shown+offset+1)+(bName?' | '+bName:''));const zoom=btn('',()=>showGalleryImage(image.src,label,image.detail,zoom.querySelector('img')));zoom.className='photo-zoom';zoom.append(photo(image.src,alt));figure.append(zoom);if(image.caption)figure.append(el('figcaption',image.caption));grid.append(figure)}
      shown+=next.length;
      if(shown>=item.images.length)moreWrap.remove();
      }
@@ -555,11 +555,33 @@ function sizeField(form,label,value=100){
  const input=field(form,label+' (%)','number');input.min=40;input.max=300;input.step=1;input.value=value;return input
 }
 function seoPanel(){
- const saved={enabled:false,title:'',description:'',siteName:'',siteUrl:'',shareImage:'',shareImageAlt:'',verification:'',allowIndexing:true,...data.seo};
+ const saved={enabled:false,title:'',description:'',siteName:'',siteUrl:'',shareImage:'',shareImageAlt:'',verification:'',allowIndexing:true,phone:'',address:'',openingHours:'',sameAs:'',faq:[],...data.seo};
+ const defaultFaqs=[
+  {q:'รับตัดเสื้อเชิ้ตยูนิฟอร์มขั้นต่ำกี่ตัว?',a:'สามารถสอบถามจำนวนและรายละเอียดการสั่งผลิตได้ทันที ทีมงานพร้อมให้คำแนะนำตามงบประมาณและจำนวนพนักงานขององค์กร'},
+  {q:'มีเนื้อผ้าตัดเสื้อเชิ้ตอะไรให้เลือกบ้าง?',a:'มีผ้าให้เลือกหลากหลาย ทั้งผ้าสีพื้น ผ้าลายริ้ว ผ้าลายสก๊อต และผ้าเกรดพรีเมี่ยม สวมใส่สบาย ระบายอากาศดี รีดง่าย เหมาะสำหรับงานออฟฟิศและองค์กร'},
+  {q:'สามารถปักหรือสกรีนโลโก้องค์กรลงบนเสื้อได้ไหม?',a:'รองรับทั้งงานปักโลโก้และงานเสื้อเชิ้ตพิมพ์ลายตามแบบของบริษัท เพียงส่งไฟล์โลโก้หรือตัวอย่างแบบให้ทีมงานช่วยประเมินราคา'},
+  {q:'ขั้นตอนและระยะเวลาในการสั่งผลิตใช้เวลากี่วัน?',a:'หลังจากเลือกแบบผ้า ส่งโลโก้ และยืนยันใบเสนอราคาพร้อมขนาดไซส์แล้ว ทีมงานจะแจ้งกำหนดส่งมอบที่ชัดเจนและจัดส่งให้ทั่วประเทศ'},
+  {q:'ต้องการขอใบเสนอราคาหรือออกเอกสารสำหรับองค์กรทำอย่างไร?',a:'สามารถกดปุ่มขอใบเสนอราคาบนหน้าเว็บ หรือแอด LINE Official เพื่อแจ้งจำนวน แบบผ้า และรายละเอียดองค์กรได้ตลอดเวลา'}
+ ];
  const form=el('form');form.className='panel seo-editor';panel.append(form);
- const intro=el('div');intro.className='seo-note';
- intro.append(el('p','เตรียมข้อมูล SEO ของหน้าแรกไว้ก่อน แล้วเปิดใช้เมื่อพร้อม ช่วยอธิบายเว็บไซต์ให้ Google และแอปแชร์ลิงก์ ไม่ได้รับประกันอันดับหรือการแสดงผลทันที'));
- intro.append(el('p','เว็บปัจจุบันเป็นหน้าเดียว เมนูย่อยแบบ # เป็นส่วนหนึ่งของหน้าแรก จึงยังไม่มี SEO แยกรายหมวดหรือ URL บริการใหม่'));form.append(intro);
+ const scoreCard=el('div');scoreCard.className='seo-score-card';
+ const scoreHead=el('div');scoreHead.className='seo-score-head';
+ const scoreVal=el('strong','0/100');const scoreTitle=el('div');scoreTitle.append(el('h3','คะแนนความพร้อม SEO (ฟรี 100%)'),el('p','ระบบตรวจเช็กและสร้าง Schema อัตโนมัติ (ClothingStore + WebSite + FAQPage + OfferCatalog)'));
+ const autoFillBtn=btn('เติมค่าแนะนำ SEO อัตโนมัติ',()=>{
+  const b=brandName()||'SHIRT DEE DEE';
+  controls.enabled.checked=true;controls.allowIndexing.checked=true;
+  if(!controls.title.value.trim())controls.title.value=b+' | รับตัดเสื้อเชิ้ตยูนิฟอร์ม เสื้อเชิ้ตพนักงานองค์กร';
+  if(!controls.description.value.trim())controls.description.value='รับตัดเสื้อเชิ้ตยูนิฟอร์ม เสื้อเชิ้ตทำงาน เสื้อเชิ้ตพิมพ์ลาย ปักโลโก้องค์กร เลือกผ้าได้กว่า 300 ลาย (ผ้าสีพื้น ลายริ้ว ลายสก๊อต เกรดพรีเมี่ยม) ขอใบเสนอราคาได้ทันที';
+  if(!controls.siteName.value.trim())controls.siteName.value=b;
+  if(!controls.siteUrl.value.trim()&&location.protocol==='https:')controls.siteUrl.value=location.origin;
+  if(!controls.shareImage.value.trim()){const first=(data.slides?.[0]?.image)||(data.sections?.flatMap(s=>s.images||[])[0]?.src)||'';if(first)controls.shareImage.value=first}
+  if(!controls.shareImageAlt.value.trim())controls.shareImageAlt.value='ตัวอย่างผลงานเสื้อเชิ้ตยูนิฟอร์มและผ้าตัดเสื้อ '+b;
+  update();$('msg').textContent='เติมค่าแนะนำให้แล้ว กรุณาตรวจสอบและกด “บันทึกการตั้งค่า SEO” ด้านล่างสุด';
+ });
+ autoFillBtn.className='seo-autofill-btn';
+ scoreHead.append(scoreVal,scoreTitle,autoFillBtn);
+ const scoreChecks=el('div');scoreChecks.className='seo-checks';
+ scoreCard.append(scoreHead,scoreChecks);form.append(scoreCard);
  const controls={};
  function section(title,help){const box=el('section');box.className='seo-section';box.append(el('h3',title),el('p',help));form.append(box);return box}
  function toggle(box,key,title,help){
@@ -567,45 +589,93 @@ function seoPanel(){
   label.append(input,el('span',title));box.append(label,el('p',help));return input;
  }
  function input(box,key,title,help,max,placeholder,multiline=false){
-  const label=el('label',title),control=el(multiline?'textarea':'input');control.id='seo-'+key;control.maxLength=max;control.value=saved[key];control.placeholder=placeholder||'';control.required=false;if(multiline)control.rows=3;else control.type='text';
+  const label=el('label',title),control=el(multiline?'textarea':'input');control.id='seo-'+key;control.maxLength=max;control.value=saved[key]||'';control.placeholder=placeholder||'';control.required=false;if(multiline)control.rows=3;else control.type='text';
   const note=el('p',help);note.id='seo-help-'+key;note.className='seo-help';control.setAttribute('aria-describedby',note.id);label.append(control);box.append(label,note);controls[key]=control;return control;
  }
- const status=section('1. สถานะการใช้งาน','ปิดไว้เพื่อเก็บข้อมูลรอใช้งาน หน้าร้านจะใช้ชื่อเดิมและไม่ใช้ค่า SEO ชุดนี้ การปิดสวิตช์นี้ไม่ได้ซ่อนเว็บไซต์จาก Google');
- toggle(status,'enabled','เปิดใช้ข้อมูล SEO บนหน้าร้าน','เมื่อเปิดและบันทึก ระบบจะแสดงข้อมูลที่ตั้งไว้ใน HTML ของหน้าแรก');
- const search=section('2. ข้อมูลสำหรับผลค้นหา','เขียนให้ตรงกับบริการจริง ใช้ภาษาอ่านง่าย ไม่ต้องใส่คำค้นซ้ำหลายครั้ง');
- input(search,'title','ชื่อหน้า (SEO Title)','ใช้เป็นชื่อแท็บและเสนอเป็นหัวข้อผลค้นหา เว้นว่างเพื่อใช้ชื่อร้านเดิม Google อาจเลือกชื่ออื่นให้เหมาะกับคำค้น',120,'รับผลิตเสื้อเชิ้ตยูนิฟอร์ม | ชื่อร้าน');
- input(search,'description','คำอธิบายหน้า (Meta Description)','สรุปบริการ จุดเด่น และสิ่งที่ลูกค้าจะพบ เว้นว่างเพื่อใช้คำอธิบายหน้าแรก Google อาจเลือกข้อความจากเนื้อหาจริงมาแสดงแทน',320,'รับผลิตเสื้อเชิ้ตพนักงาน เลือกผ้าและปักโลโก้ พร้อมให้คำแนะนำการสั่งทำ',true);
+ const status=section('1. สถานะการใช้งาน','เปิดสวิตช์นี้เพื่อให้ Google และแอปแชร์ลิงก์เห็น Title, Description, Canonical และ Schema ที่ตั้งค่าไว้');
+ toggle(status,'enabled','เปิดใช้ข้อมูล SEO บนหน้าร้าน','เมื่อเปิดและบันทึก ระบบจะแสดงข้อมูล SEO และ JSON-LD Schema ใน HTML ของหน้าแรกทันที');
+ const search=section('2. ข้อมูลสำหรับผลค้นหา (Title & Description)','ใส่คีย์เวิร์ดหลักที่ลูกค้าค้นหาจริง เช่น รับตัดเสื้อเชิ้ตยูนิฟอร์ม เสื้อเชิ้ตพนักงาน ปักโลโก้องค์กร');
+ input(search,'title','ชื่อหน้า (SEO Title)','แนะนำความยาว 35–65 ตัวอักษร ใส่ชื่อบริการหลัก + ชื่อแบรนด์',120,'SHIRT DEE DEE | รับตัดเสื้อเชิ้ตยูนิฟอร์ม เสื้อเชิ้ตพนักงานองค์กร');
+ input(search,'description','คำอธิบายหน้า (Meta Description)','แนะนำความยาว 100–160 ตัวอักษร สรุปจุดเด่นและชวนลูกค้ากดเข้ามาขอใบเสนอราคา',320,'รับตัดเสื้อเชิ้ตยูนิฟอร์ม เสื้อเชิ้ตทำงาน เสื้อเชิ้ตพิมพ์ลาย ปักโลโก้องค์กร เลือกผ้าได้กว่า 300 ลาย',true);
  const count=el('p');count.className='seo-help';search.append(count);
- const domain=section('3. ชื่อเว็บไซต์และโดเมนหลัก','กรอกโดเมนที่เชื่อมต่อและใช้งานจริงแล้วเท่านั้น ระบบส่วนนี้ไม่จดโดเมน ไม่แก้ DNS และไม่เปลี่ยนการตั้งค่า Google Login');
- input(domain,'siteName','ชื่อเว็บไซต์เมื่อแชร์','ชื่อแบรนด์สั้น ๆ สำหรับข้อมูลประกอบการแชร์ลิงก์ เว้นว่างเพื่อใช้ชื่อร้าน',100,'ชื่อร้าน');
- input(domain,'siteUrl','โดเมนหลัก (Canonical URL)','เช่น https://example.com ไม่ใส่ /admin หรือ #หมวดหมู่ ใช้ระบุหน้าอ้างอิงหลักและสร้าง sitemap หากยังไม่จดโดเมนให้เว้นว่าง',300,'https://example.com');
- const share=section('4. รูปเวลาแชร์ลิงก์','ใช้กับตัวอย่างลิงก์ใน Facebook, LINE และแอปที่รองรับ แนะนำภาพแนวนอนประมาณ 1200 × 630 พิกเซล แอปอาจเก็บภาพเดิมไว้ระยะหนึ่ง');
- input(share,'shareImage','URL รูปสำหรับแชร์','เลือกจากคลังด้านล่างหรือใส่ URL HTTPS ที่เปิดดูได้สาธารณะ หากเว้นว่างระบบจะไม่กำหนดรูปแชร์',1500,'https://example.com/share.jpg');
+ const domain=section('3. ชื่อเว็บไซต์และโดเมนหลัก','ใช้ระบุโดเมนหลัก (Canonical) และสร้าง sitemap.xml อัตโนมัติ');
+ input(domain,'siteName','ชื่อเว็บไซต์เมื่อแชร์','ชื่อแบรนด์สั้น ๆ สำหรับแสดงบน Google และ LINE/Facebook',100,'SHIRT DEE DEE');
+ input(domain,'siteUrl','โดเมนหลัก (Canonical URL)','เช่น https://www.shirtdd.com ไม่ต้องใส่ / ต่อท้าย',300,'https://www.shirtdd.com');
+ const share=section('4. รูปเวลาแชร์ลิงก์ (LINE / Facebook)','แนะนำภาพแนวนอนที่คมชัด เลือกจากคลังรูปของร้านได้ทันที');
+ input(share,'shareImage','URL รูปสำหรับแชร์','เลือกจากคลังด้านล่างหรือใส่ URL HTTPS ที่เปิดดูได้สาธารณะ',1500,'https://www.shirtdd.com/media/...');
  const pickLabel=el('label','เลือกรูปจากคลังร้าน'),pick=el('select');pick.append(el('option','เลือกรูปเพื่อใส่ URL ด้านบน'));pick.options[0].value='';
  const seen=new Set();for(const item of [...(data.slides||[]).map(s=>({src:s.image,label:s.name})),...(data.sections||[]).flatMap(s=>(s.images||[]).map((im,i)=>({src:im.src,label:s.name+' · '+(im.caption||'รูป '+(i+1))})))]){
   if(!item.src||seen.has(item.src))continue;seen.add(item.src);const o=el('option',item.label||item.src);o.value=item.src;pick.append(o);
  }
  pick.onchange=()=>{if(pick.value){controls.shareImage.value=pick.value;update()}};pickLabel.append(pick);share.append(pickLabel);
- input(share,'shareImageAlt','คำอธิบายรูปแชร์','อธิบายสิ่งที่เห็นในภาพ เช่น เสื้อเชิ้ตพนักงานสีฟ้าปักโลโก้ ไม่ต้องยัดคำค้น ช่องนี้ไม่เปลี่ยนคำบรรยายรูปในคลัง',200,'เสื้อเชิ้ตยูนิฟอร์มตัวอย่างของร้าน');
- const discovery=section('5. การค้นพบเว็บไซต์','การอนุญาตให้ค้นหาเป็นการอนุญาตให้เครื่องมือค้นหาจัดทำดัชนี ต้องมีเนื้อหาที่ดีและรอการประมวลผลด้วย');
- toggle(discovery,'allowIndexing','อนุญาตให้เครื่องมือค้นหาจัดทำดัชนีหน้าแรก','ถ้าเอาเครื่องหมายออกและเปิดใช้ SEO ระบบจะส่ง noindex ซึ่งอาจทำให้หน้าแรกหายจากผลค้นหา ไม่ใช่ระบบป้องกันข้อมูลลับ หลังบ้านยังต้องล็อกอินเสมอ');
- input(discovery,'verification','รหัสยืนยัน Google Search Console (ไม่บังคับ)','สำหรับวิธี HTML tag ของ URL-prefix property ให้วางเฉพาะค่า content ไม่ต้องวาง <meta> ทั้งแท็ก หากใช้ Domain property ต้องยืนยัน DNS กับผู้ให้บริการโดเมนแทน ไม่ต้องใส่ช่องนี้',200,'รหัสจาก Google Search Console');
+ input(share,'shareImageAlt','คำอธิบายรูปแชร์','อธิบายภาพด้วยภาษาธรรมชาติ เช่น เสื้อเชิ้ตยูนิฟอร์มผ้า Oxford ปักโลโก้',200,'ตัวอย่างผลงานเสื้อเชิ้ตยูนิฟอร์ม SHIRT DEE DEE');
+ const discovery=section('5. การค้นพบเว็บไซต์ & Google Search Console','เปิดอนุญาตให้ Google จัดทำดัชนี และส่ง sitemap.xml ไปที่ Google Search Console ฟรี');
+ toggle(discovery,'allowIndexing','อนุญาตให้เครื่องมือค้นหาจัดทำดัชนีหน้าแรก','ควรเปิดไว้เสมอเพื่อให้เว็บติด Google (หน้าหลังบ้าน /admin ถูกล็อกไม่ให้ Google เก็บอัตโนมัติอยู่แล้ว)');
+ input(discovery,'verification','รหัสยืนยัน Google Search Console (ไม่บังคับ)','วางเฉพาะค่า content จากแท็ก HTML ของ Google Search Console',200,'รหัสจาก Google Search Console');
  const sitemapNote=el('p');discovery.append(sitemapNote);
  const resources=el('p');for(const [title,url] of [['เปิด robots.txt','/robots.txt'],['เปิด sitemap.xml','/sitemap.xml'],['Google Search Console','https://search.google.com/search-console']]){const a=el('a',title);a.href=url;a.target='_blank';a.rel='noopener noreferrer';resources.append(a,document.createTextNode(' · '))}discovery.append(resources);
- const preview=section('ตัวอย่างผลค้นหา','เป็นตัวอย่างจากข้อมูลที่กำลังกรอก ยังไม่ใช่ผลจริงของ Google และจะยังไม่เปลี่ยนข้อมูลจนกดบันทึก');
+ const localSeo=section('6. ข้อมูลร้านสำหรับ Local SEO & Google Maps (ClothingStore Schema)','ช่วยให้ Google เชื่อมโยงเว็บไซต์กับร้านจริง เบอร์โทร ที่อยู่ และโซเชียลมีเดียของคุณ (ฟรี 100%)');
+ input(localSeo,'phone','เบอร์โทรศัพท์ร้าน','เช่น 08x-xxx-xxxx (แสดงในข้อมูลโครงสร้างร้านสำหรับ Google)',40,'08x-xxx-xxxx');
+ input(localSeo,'address','ที่อยู่ร้าน / เขต / จังหวัด','เช่น เขตจตุจักร กรุงเทพมหานคร 10900',240,'เขต/แขวง จังหวัด รหัสไปรษณีย์');
+ input(localSeo,'openingHours','เวลาทำการ','เช่น Mo-Sa 08:30-17:30 หรือ จันทร์–เสาร์ 08:30–17:30',120,'Mo-Sa 08:30-17:30');
+ input(localSeo,'sameAs','ลิงก์โซเชียลของร้าน (บรรทัดละ 1 ลิงก์ HTTPS)','เช่น ลิงก์ LINE OA, Facebook Page, Instagram หรือ TikTok เพื่อให้ Google ยืนยันตัวตนแบรนด์',800,'https://line.me/R/ti/p/@...\nhttps://www.facebook.com/...',true);
+ const faqSec=section('7. คำถามที่พบบ่อย (FAQ) บนหน้าเว็บ & Google FAQ Schema','แก้ไขคำถาม-คำตอบได้เอง ระบบจะแสดงบนหน้าเว็บและส่งให้ Google FAQPage Schema ตรงกันอัตโนมัติ (ถ้าปล่อยว่างทั้งหมดจะใช้ชุดมาตรฐาน 5 ข้อ)');
+ let faqDraft=(Array.isArray(saved.faq)&&saved.faq.length?saved.faq:defaultFaqs).map(x=>({q:x.q||'',a:x.a||''}));
+ const faqListWrap=el('div');faqListWrap.className='seo-faq-editor';faqSec.append(faqListWrap);
+ const faqActions=el('div');faqActions.className='seo-faq-actions';
+ const addFaqBtn=btn('+ เพิ่มคำถาม',()=>{if(faqDraft.length>=15){$('msg').textContent='ใส่ได้สูงสุด 15 ข้อ';return}faqDraft.push({q:'',a:''});renderFaqEditor();update()});
+ const resetFaqBtn=btn('คืนค่ามาตรฐาน 5 ข้อ',()=>{faqDraft=defaultFaqs.map(x=>({...x}));renderFaqEditor();update()});
+ faqActions.append(addFaqBtn,resetFaqBtn);faqSec.append(faqActions);
+ function renderFaqEditor(){
+  faqListWrap.replaceChildren();
+  faqDraft.forEach((item,idx)=>{
+   const row=el('div');row.className='seo-faq-row';
+   const head=el('div');head.className='seo-faq-row-head';
+   head.append(el('strong','ข้อ '+(idx+1)),btn('ลบ',()=>{faqDraft.splice(idx,1);renderFaqEditor();update()}));
+   const qIn=el('input');qIn.type='text';qIn.maxLength=200;qIn.placeholder='คำถามที่ลูกค้าถามบ่อย…';qIn.value=item.q;qIn.oninput=()=>{item.q=qIn.value;update()};
+   const aIn=el('textarea');aIn.rows=2;aIn.maxLength=800;aIn.placeholder='คำตอบที่ชัดเจนและมีคีย์เวิร์ดธรรมชาติ…';aIn.value=item.a;aIn.oninput=()=>{item.a=aIn.value;update()};
+   row.append(head,qIn,aIn);faqListWrap.append(row);
+  });
+ }
+ renderFaqEditor();
+ const preview=section('ตัวอย่างผลค้นหาบน Google','ตัวอย่างจากข้อมูลที่กำลังกรอก ยังไม่เปลี่ยนหน้าเว็บจนกว่าจะกดบันทึก');
  const previewUrl=el('p'),previewTitle=el('h3'),previewDesc=el('p'),warning=el('p');previewTitle.className='seo-preview-title';preview.append(previewUrl,previewTitle,previewDesc,warning);
  function update(){
-  previewUrl.textContent=controls.siteUrl.value.trim()||location.origin;
-  previewTitle.textContent=controls.title.value.trim()||brandName()||data.hero.title||'หน้าร้าน';
-  previewDesc.textContent=controls.description.value.trim()||data.hero.description||'';
-  count.textContent='ชื่อหน้า '+controls.title.value.length+'/120 ตัวอักษร · คำอธิบาย '+controls.description.value.length+'/320 ตัวอักษร (ขีดจำกัดของแบบฟอร์ม ไม่ใช่เกณฑ์อันดับ Google)';
-  warning.textContent=!controls.enabled.checked?'สถานะหลังบันทึก: เตรียมข้อมูลไว้ ยังไม่นำไปใช้':!controls.allowIndexing.checked?'คำเตือน: เปิดใช้ noindex — หน้าแรกอาจถูกนำออกจากผลค้นหา':'สถานะหลังบันทึก: เปิดใช้ SEO และอนุญาตการค้นหา';
+  const t=controls.title.value.trim(),d=controls.description.value.trim(),u=controls.siteUrl.value.trim(),img=controls.shareImage.value.trim();
+  const validFaq=faqDraft.filter(x=>x.q.trim()&&x.a.trim()).length;
+  previewUrl.textContent=u||location.origin;
+  previewTitle.textContent=t||brandName()||data.hero.title||'หน้าร้าน';
+  previewDesc.textContent=d||data.hero.description||'';
+  count.textContent='ชื่อหน้า '+t.length+'/120 ตัวอักษร (แนะนำ 35–65) · คำอธิบาย '+d.length+'/320 ตัวอักษร (แนะนำ 100–160)';
+  warning.textContent=!controls.enabled.checked?'สถานะหลังบันทึก: เตรียมข้อมูลไว้ ยังไม่นำไปใช้':!controls.allowIndexing.checked?'คำเตือน: เปิดใช้ noindex — หน้าแรกอาจถูกนำออกจากผลค้นหา':'สถานะหลังบันทึก: เปิดใช้ SEO, Sitemap และ JSON-LD Schema พร้อมทำงาน';
   warning.className=controls.enabled.checked&&!controls.allowIndexing.checked?'error':'';
-  sitemapNote.textContent=controls.enabled.checked&&controls.allowIndexing.checked&&controls.siteUrl.value.trim()?'หลังบันทึก sitemap จะมี URL หน้าแรก 1 หน้า ไม่รวมหลังบ้านหรือเมนู #':'sitemap จะพร้อมเมื่อเปิดใช้ SEO อนุญาตการค้นหา และกรอกโดเมนหลักแล้ว';
+  sitemapNote.textContent=controls.enabled.checked&&controls.allowIndexing.checked&&u?'หลังบันทึก sitemap.xml พร้อมส่งเข้า Google Search Console (รวมวันอัปเดตล่าสุด)':'sitemap จะพร้อมเมื่อเปิดใช้ SEO อนุญาตการค้นหา และกรอกโดเมนหลักแล้ว';
+  const checks=[
+   [controls.enabled.checked,'เปิดใช้ SEO แล้ว',15],
+   [controls.allowIndexing.checked,'อนุญาต Google จัดทำดัชนี',10],
+   [t.length>=25&&t.length<=70,'SEO Title ยาวพอดี ('+t.length+' ตัว)',15],
+   [d.length>=80&&d.length<=170,'Meta Description ยาวพอดี ('+d.length+' ตัว)',15],
+   [/^https:\/\//.test(u),'ตั้ง Canonical URL แล้ว',15],
+   [!!img,'มีรูปแชร์ LINE/Facebook',10],
+   [!!(controls.phone.value.trim()||controls.address.value.trim()),'ใส่ข้อมูลร้าน Local SEO',10],
+   [validFaq>=3,'มี FAQ พร้อมใช้ ('+validFaq+' ข้อ)',10]
+  ];
+  const score=checks.reduce((sum,[ok,,pts])=>sum+(ok?pts:0),0);
+  scoreVal.textContent=score+'/100';
+  scoreVal.className=score>=80?'seo-score-num good':score>=50?'seo-score-num mid':'seo-score-num low';
+  scoreChecks.replaceChildren();
+  for(const [ok,lbl] of checks){const pill=el('span',(ok?'✓ ':'○ ')+lbl);pill.className='seo-check-pill '+(ok?'ok':'todo');scoreChecks.append(pill)}
  }
  form.addEventListener('input',update);update();
  const save=el('button','บันทึกการตั้งค่า SEO');save.type='submit';form.append(save);
- form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{await mutate('seo',Object.fromEntries(Object.entries(controls).map(([key,node])=>[key,node.type==='checkbox'?node.checked:node.value.trim()])),'seo')}catch(error){$('msg').textContent=error.message;save.disabled=false}};
+ form.onsubmit=async event=>{
+  event.preventDefault();save.disabled=true;
+  try{
+   const payload=Object.fromEntries(Object.entries(controls).map(([key,node])=>[key,node.type==='checkbox'?node.checked:node.value.trim()]));
+   payload.faq=faqDraft.map(x=>({q:x.q.trim(),a:x.a.trim()})).filter(x=>x.q||x.a);
+   await mutate('seo',payload,'seo');
+  }catch(error){$('msg').textContent=error.message;save.disabled=false}
+ };
 }
 
 function footerPanel(){
@@ -2183,6 +2253,7 @@ async function loadManagement(mode,area){
 }
 async function initialize(){
  if($('quote'))$('quote').onclick=()=>quote();
+ if($('seoQuoteBtn'))$('seoQuoteBtn').onclick=()=>quote();
  if(!adminLayout){const initial=$('initialCatalog');if(initial){data=JSON.parse(initial.textContent);render();renderHero();renderSections();trackVisit()}else await refresh();return}
  const [,session]=await Promise.all([refresh(),fetch('/api/session',{cache:'no-store'}).then(r=>r.json())]);
  isAdmin=session.admin===true;if(!isAdmin){location.replace('/login');return}
