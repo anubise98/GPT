@@ -9,7 +9,7 @@ for(const path of Object.keys(files).filter(path=>path.endsWith('.html'))){
 function staticAsset(path,req){
  if(!Object.hasOwn(files,path))return reply('',404);
  const ext=path.split('.').pop(),version=versions[path];
- const mime={jpg:'image/jpeg',js:'text/javascript;charset=utf-8',mjs:'text/javascript;charset=utf-8',ttf:'font/ttf',html:'text/html;charset=utf-8',txt:'text/plain;charset=utf-8'};
+ const mime={png:'image/png',svg:'image/svg+xml',jpg:'image/jpeg',js:'text/javascript;charset=utf-8',mjs:'text/javascript;charset=utf-8',ttf:'font/ttf',html:'text/html;charset=utf-8',txt:'text/plain;charset=utf-8'};
  const headers={'Content-Type':mime[ext]||'application/octet-stream'};
  if(version){
   headers.ETag='"'+version+'"';
