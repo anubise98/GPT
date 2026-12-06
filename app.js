@@ -45,9 +45,23 @@ function renderBrandNode(container,text,logoUrl=data?.hero?.logo){
  if(logoUrl){const img=el('img');img.className='brand-logo';img.style.setProperty('--logo-width',(data?.hero?.logoWidth??44)+'px');img.style.setProperty('--logo-mobile-width',(data?.hero?.logoMobileWidth??44)+'px');img.src=logoUrl;img.alt='';container.append(img)}
  container.append(el('span',text))
 }
+function trackInsight(kind,target,extra={}){
+ if(adminLayout||isAdmin)return;
+ fetch('/api/insights',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,target,...extra}),keepalive:true}).catch(()=>{});
+}
+const categoryClicks=new Set();
+function trackCategory(id){if(!categoryClicks.has(id)){categoryClicks.add(id);trackInsight('category',id)}}
+if(!adminLayout)document.addEventListener('click',event=>{
+ const link=event.target.closest('a[href]');if(!link)return;
+ const url=new URL(link.href,location.href);
+ const target=url.protocol==='tel:'?'phone':url.protocol==='mailto:'?'email':/^(line.me|lin.ee|page.line.me|liff.line.me)$/.test(url.hostname)?'line':null;
+ if(target)trackInsight('contact',target);
+ if(url.origin===location.origin&&url.hash){const id=url.hash.slice(1);const section=data?.sections.find(s=>(s.anchor||'gallery-'+s.id)===id);if(section)trackCategory(section.id)}
+});
 let visitTracked=false;
 async function trackVisit(){
- if(visitTracked||workspace)return;visitTracked=true;
+ if(visitTracked||adminLayout)return;visitTracked=true;
+ trackInsight('visit',null,{referrer:document.referrer});
  try{
   const r=await fetch('/api/visit',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
   if(!r.ok)return;
@@ -237,7 +251,7 @@ function renderSections(){
    a.onclick=e=>{
     if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
     e.preventDefault();if(location.hash!==a.hash)history.pushState(null,'',a.hash);
-    closeMenu();targets.get(key)?.(true)
+    closeMenu();trackCategory(child.id);targets.get(key)?.(true)
    }
   }
  }
@@ -305,7 +319,7 @@ function renderSections(){
    for(const child of children){
     const key='gallery-'+child.id,button=btn(child.name,()=>{
      if(location.hash!=='#'+key)history.pushState(null,'','#'+key);
-     show(child)
+     trackCategory(child.id);show(child)
     });
     if(child.titleSize&&child.titleSize!==100)button.style.fontSize=child.titleSize+'%';
     button.id=key;buttons.set(child.id,button);filters.append(button);
@@ -1313,11 +1327,38 @@ function readFile(n){
  fileMeters.set(file,uploadMeter(holder,file));return file
 }
 function readImage(f){if(f.size>20*1024*1024)throw Error('กรุณาเลือกรูปขนาดไม่เกิน 20 MB');return f}
+function renderInsights(area,stats,onRange){
+ const box=el('section');box.className='insights-panel';box.append(el('h3','วิเคราะห์ความสนใจของลูกค้า'));
+ box.append(el('p','นับการคลิก ไม่ใช่จำนวนลูกค้าหรือยอดขาย • หมวดนับเมื่อคลิกเลือก ไม่ใช่การเลื่อนผ่าน • แหล่งที่มาและอุปกรณ์นับการเปิดหน้าที่ผ่านการจำกัดความถี่'));
+ const range=el('select');range.setAttribute('aria-label','ช่วงเวลาวิเคราะห์');for(const days of [7,30,90]){const opt=el('option',days+' วันล่าสุด');opt.value=days;range.append(opt)}range.value=stats?.days||30;range.onchange=()=>onRange(Number(range.value));box.append(range);
+ const tabs=el('div');tabs.className='filters';const content=el('div');content.setAttribute('aria-live','polite');box.append(tabs,content);area.append(box);
+ const labels={line:'LINE',phone:'โทรศัพท์',email:'อีเมล',google:'Google',social:'Facebook / Instagram',other:'เว็บไซต์อื่น',direct:'เข้าตรง / ไม่ทราบแหล่งที่มา',mobile:'มือถือ',desktop:'คอมพิวเตอร์',tablet:'แท็บเล็ต'};
+ function draw(kind){
+ for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.kind===kind));content.replaceChildren();
+ if(!stats?.available){content.append(el('p','ระบบวิเคราะห์ยังไม่พร้อมใช้งาน ต้องเชื่อมต่อฐานข้อมูล D1'));return}
+ content.append(el('p',stats.firstDay?'เริ่มเก็บข้อมูลวันที่ '+stats.firstDay+' • ไม่รวมยอดสะสมเดิม':'ยังไม่มีข้อมูล เริ่มนับเมื่อมีการใช้งานหน้าร้าน'));
+ const kinds=kind==='interest'?['category','image']:[kind];
+ for(const type of kinds){
+ if(kind==='interest')content.append(el('h4',type==='category'?'หมวดที่ถูกคลิกเลือก':'รูปที่ถูกเปิดดู'));
+ const rows=stats.rows.filter(r=>r.kind===type);const total=rows.reduce((n,r)=>n+Number(r.count),0);
+ if(!rows.length){content.append(el('p','ยังไม่มีข้อมูลในช่วงเวลานี้'));continue}
+ const list=el('ol');list.className='insight-ranking';
+ for(const row of rows.slice(0,20)){
+ const item=el('li');let label=labels[row.target]||row.target;
+ if(type==='category')label=data.sections.find(s=>s.id===row.target)?.name||'หมวดที่ถูกลบ';
+ if(type==='image'){const section=data.sections.find(s=>s.images?.some(i=>i.src===row.target));const image=section?.images.find(i=>i.src===row.target);label=image?(section.name+' · '+(image.caption||'รูป '+(section.images.indexOf(image)+1))):'รูปที่ถูกลบ';if(image)item.append(photo(row.target,label))}
+ item.append(el('span',label),el('strong',Number(row.count).toLocaleString()+' ครั้ง'+(['source','device'].includes(type)?' ('+Math.round(row.count/total*100)+'%)':'')));list.append(item)
+ }content.append(list)
+ }
+ }
+ for(const [kind,label] of [['contact','การติดต่อร้าน'],['interest','หมวดที่ได้รับความสนใจ'],['source','แหล่งที่มาของลูกค้า'],['device','อุปกรณ์ที่ใช้']]){const b=btn(label,()=>draw(kind));b.dataset.kind=kind;tabs.append(b)}draw('contact')
+}
 function dashboardPanel(){
+ let insightDays=30;
  const area=el('div');area.className='panel';panel.append(area);
  area.append(el('p','กำลังโหลดข้อมูลสถิติผู้เข้าชม…'));
  async function load(){
-  const r=await fetch('/api/analytics');if(!r.ok)throw Error('โหลดสถิติผู้เข้าชมไม่สำเร็จ');
+  const r=await fetch('/api/analytics?days='+insightDays);if(!r.ok)throw Error('โหลดสถิติผู้เข้าชมไม่สำเร็จ');
   const stats=await r.json();
   area.replaceChildren();
   const banner=el('div');banner.className='dash-total';
@@ -1371,7 +1412,8 @@ function dashboardPanel(){
    const b=btn(lbl,()=>drawPeriod(k));tabBtns.set(k,b);tabs.append(b)
   }
   area.append(tabs,chartBox);
-  drawPeriod(active)
+  drawPeriod(active);
+  renderInsights(area,stats.insights,days=>{insightDays=days;load().catch(err=>{$('msg').textContent=err.message})})
  }
  load().catch(err=>area.replaceChildren(el('p',err.message)))
 }
@@ -1537,6 +1579,7 @@ function renderHero(){
 }
 let galleryRequest=0;
 function showGalleryImage(src,name,detail='',thumbnail){
+ trackInsight('image',src);
  const request=++galleryRequest;
  let viewer=$('galleryViewer');
  if(!viewer){
