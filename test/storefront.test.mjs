@@ -528,3 +528,21 @@ test('security panel API logs unauthorized access, forbidden origin, rate limits
   assert.match(app, /\['security','Security'\]/);
   assert.match(app, /function securityPanel\(\)/);
 });
+
+test('security Cloudflare API returns detailed error message and hint on HTTP 400 auth failure', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ success: false, errors: [{ code: 9106, message: 'Authentication failed (status: 400)' }] }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+  try {
+    const res = await handle(new Request('https://store.example/api/security?days=7'), emptyBucket, asset, {
+      owner: 'owner@example.com', email: 'owner@example.com', userId: 'u1',
+      cfToken: ' bad-token \n', cfZoneId: 'cc4c12e49468ad4371cc4148b6e75913'
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.cloudflare.configured, true);
+    assert.match(body.cloudflare.error, /HTTP 400 \(code 9106\): Authentication failed/);
+    assert.match(body.cloudflare.error, /CF_API_TOKEN/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

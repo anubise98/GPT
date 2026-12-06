@@ -4,6 +4,14 @@
 
 ---
 
+## v1.24.2 — 2026-12-06
+**แก้คำสั่ง Cloudflare GraphQL API และแสดงรายละเอียดสาเหตุ Error ชัดเจนในหน้า Security**
+- ปรับคำสั่ง GraphQL เป็นแบบส่งค่า `zoneTag` และวันที่โดยตรงหลังตรวจสอบรูปแบบ (แก้ปัญหาตัวแปร GraphQL scalar type ไม่ตรงจนได้ HTTP 400) และตัดช่องว่างหัว-ท้ายของ `CF_API_TOKEN`/`CF_ZONE_ID` อัตโนมัติ
+- เมื่อ Cloudflare API ส่ง Error กลับมา (เช่น 400/401/403) ระบบจะแกะและแสดงข้อความจริง + รหัส error code พร้อมคำแนะนำภาษาไทยทันที (แทนที่จะขึ้นแค่ตัวเลข `400`)
+- ไฟล์ที่แก้ไข: `handler.mjs`, `test/storefront.test.mjs`, `CHANGELOG.md`
+
+---
+
 ## v1.24.1 — 2026-12-06
 **เพิ่ม `CF_ZONE_ID` ใน `wrangler.jsonc` และแสดงชื่อตัวแปรที่ขาดในหน้า Security**
 - ใส่ `CF_ZONE_ID` ลงใน `wrangler.jsonc` เพื่อไม่ให้ค่าหายเวลา `git push` deploy ผ่าน GitHub (เหลือแค่ `CF_API_TOKEN` ที่เป็น Secret)

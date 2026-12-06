@@ -325,15 +325,23 @@ async function logSecurityEvent(bucket,db,{type,status,method,path,ip,country,de
  }
 }
 async function readCloudflareSecurity(cfToken,cfZoneId,days=7){
- if(!cfToken||!cfZoneId)return {configured:false,missing:[!cfToken&&'CF_API_TOKEN',!cfZoneId&&'CF_ZONE_ID'].filter(Boolean)};
+ const token=String(cfToken||'').trim(),zone=String(cfZoneId||'').trim();
+ if(!token||!zone)return {configured:false,missing:[!token&&'CF_API_TOKEN',!zone&&'CF_ZONE_ID'].filter(Boolean)};
+ if(!/^[a-f0-9]{32}$/i.test(zone))return {configured:true,error:'รูปแบบ CF_ZONE_ID ไม่ถูกต้อง (ต้องเป็นตัวอักษร/ตัวเลข 32 ตัว)'};
  const since=bangkokDay(Date.now()-Math.max(1,days)*86400000),until=bangkokDay(Date.now()+86400000);
- const query=`query($zoneTag:String!,$since:Date!,$until:Date!){viewer{zones(filter:{zoneTag:$zoneTag}){httpRequests1dGroups(limit:31,filter:{date_geq:$since,date_lt:$until}){dimensions{date}sum{requests cachedRequests threats pageViews countryMap{clientCountryName requests threats}}}}}}`;
+ const query=`query{viewer{zones(filter:{zoneTag:"${zone}"}){httpRequests1dGroups(limit:31,filter:{date_geq:"${since}",date_lt:"${until}"}){dimensions{date}sum{requests cachedRequests threats pageViews countryMap{clientCountryName requests threats}}}}}}`;
  try{
-  const res=await fetch('https://api.cloudflare.com/client/v4/graphql',{method:'POST',headers:{'Authorization':'Bearer '+cfToken,'Content-Type':'application/json'},body:JSON.stringify({query,variables:{zoneTag:cfZoneId,since,until}}),signal:AbortSignal.timeout(4000)});
-  if(!res.ok)return {configured:true,error:'Cloudflare API ตอบกลับ '+res.status};
-  const payload=await res.json();
-  if(payload.errors?.length)return {configured:true,error:payload.errors[0].message||'อ่านข้อมูล Cloudflare ไม่สำเร็จ'};
-  const groups=payload.data?.viewer?.zones?.[0]?.httpRequests1dGroups||[];
+  const res=await fetch('https://api.cloudflare.com/client/v4/graphql',{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({query}),signal:AbortSignal.timeout(5000)});
+  const text=await res.text();
+  let payload=null;try{payload=JSON.parse(text)}catch{}
+  if(!res.ok||payload?.errors?.length){
+   const e=payload?.errors?.[0];
+   const code=e?.code?` (code ${e.code})`:'';
+   const msg=e?.message||text.slice(0,160)||('HTTP '+res.status);
+   const hint=e?.code===9106||/authentication|unauthorized|token/i.test(msg)?' — ตรวจสอบว่าวาง CF_API_TOKEN ครบถ้วนและมีสิทธิ์ Zone Analytics: Read':'';
+   return {configured:true,error:`HTTP ${res.status}${code}: ${msg}${hint}`};
+  }
+  const groups=payload?.data?.viewer?.zones?.[0]?.httpRequests1dGroups||[];
   let requests=0,cached=0,threats=0,pageViews=0;
   const countries=new Map();
   for(const g of groups){
@@ -346,7 +354,7 @@ async function readCloudflareSecurity(cfToken,cfZoneId,days=7){
   }
   const topCountries=[...countries.values()].sort((a,b)=>(b.threats-a.threats)||(b.requests-a.requests)).slice(0,6);
   return {configured:true,requests,cached,threats,pageViews,topCountries}
- }catch(err){return {configured:true,error:'เชื่อมต่อ Cloudflare API ไม่สำเร็จ'}}
+ }catch(err){return {configured:true,error:'เชื่อมต่อ Cloudflare API ไม่สำเร็จ'+(err?.message?' ('+err.message+')':'')}}
 }
 async function readSecurityReport(bucket,db,days=7,cfToken='',cfZoneId=''){
  const span=[1,7,30].includes(days)?days:7,cutoff=Date.now()-span*86400000;
