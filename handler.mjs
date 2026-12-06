@@ -1,3 +1,4 @@
+import {readLoginHistory} from './login-history.mjs';
 import {saveInsight,readInsights} from './insights.mjs';
 import {defaultSeo,validateSeo,seoHead,seoDiscovery,renderTrustHtml,renderGuideHtml} from './seo.mjs';
 import {localIdentity,writeAccount,localLogin,localLogout} from './accounts.mjs';
@@ -551,12 +552,12 @@ async function routeRequest(req,bucket,assets,context={}){
  }
  const adminRoute=['/admin','/manage','/admin/classic'].includes(path.replace(/\/$/,''));
  if(['/workspace.html','/classic.html'].includes(path))return reply('',404);
- const protectedRead=adminRoute||['/api/preview-queue','/api/users','/api/requests','/api/trash','/api/local-users','/api/history','/api/analytics','/api/security'].includes(path);
+ const protectedRead=adminRoute||['/api/preview-queue','/api/users','/api/requests','/api/trash','/api/local-users','/api/login-history','/api/history','/api/analytics','/api/security'].includes(path);
  const check=protectedRead||path==='/api/session'||(req.method==='POST'&&!['/api/inquiry','/api/login','/api/logout'].includes(path));
  const local=check?await localIdentity(req,bucket,context.googleOwner):null;
  const email=local?(local.email||'local:'+local.username):normalizeEmail(context.email),owner=normalizeEmail(context.owner);
  // The owner's identity and local roles are already verified for these read-only routes.
- const directRoleRead=req.method==='GET'&&(local||context.userId&&email&&email===owner)&&(adminRoute||['/api/session','/api/local-users','/api/analytics','/api/security'].includes(path));
+ const directRoleRead=req.method==='GET'&&(local||context.userId&&email&&email===owner)&&(adminRoute||['/api/session','/api/local-users','/api/login-history','/api/analytics','/api/security'].includes(path));
  const events=check&&!directRoleRead&&(local||context.userId)&&email?await readEvents(bucket):[];
  const users=memberships(events,owner),role=local?local.role:context.userId&&email?users.get(email):null;
  const allowed=role==='owner'||role==='admin';
@@ -573,6 +574,7 @@ async function routeRequest(req,bucket,assets,context={}){
  }
  if(req.method==='GET'&&path==='/api/analytics')return privateJson({...await readVisitStats(bucket,context.db),insights:await readInsights(context.db,Number(url.searchParams.get('days')))});
  if(req.method==='GET'&&path==='/api/security')return privateJson(await readSecurityReport(bucket,context.db,Number(url.searchParams.get('days')),context.cfToken,context.cfZoneId));
+ if(req.method==='GET'&&path==='/api/login-history'){try{return privateJson(await readLoginHistory(bucket,url.searchParams.get('cursor')))}catch{return reply('โหลดประวัติการเข้าสู่ระบบไม่สำเร็จ',400)}}
  if(req.method==='GET'&&path==='/api/local-users')return privateJson((await readEvents(bucket,'accounts/')).map(({username,role,createdAt,updatedAt})=>({username,role,createdAt:createdAt||null,updatedAt:updatedAt||null})));
  if(req.method==='GET'&&path==='/api/trash'){
   const trash=new Map();records(events,trash);return privateJson([...trash.values()].filter(t=>Date.now()<t.expires).map(({snapshot,...item})=>item).reverse())

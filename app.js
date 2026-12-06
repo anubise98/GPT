@@ -2246,7 +2246,22 @@ function slidePanel(){
 }
 const roles={owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม',remove:'ลบสิทธิ์'};
 const actions={favicon:'แก้ไขแฟวิคอน','section-order':'จัดลำดับเมนู','section-lock':'เปิด–ปิดการแก้ไขเมนู',seo:'แก้ไขการตั้งค่า SEO','empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',theme:'แก้ไขธีมและฟอนต์เว็บไซต์',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
-async function loadManagement(mode,area){
+async function loginHistoryPanel(area){
+ area.replaceChildren(el('h3','ประวัติการเข้าสู่ระบบ'));
+ area.append(el('p','วันเวลาแสดงตามประเทศไทย (Asia/Bangkok) • เริ่มเก็บหลังเผยแพร่ฟังก์ชันนี้ • ความพยายามที่ล้มเหลวอาจไม่ใช่เจ้าของชื่อบัญชีจริง • IP อาจเป็นเครือข่ายร่วม ไม่ยืนยันตัวบุคคล'));
+ const wrap=el('div');wrap.className='user-table-wrap';const table=el('table');table.className='dash-table user-table';const head=el('thead'),tr=el('tr');for(const label of ['วัน / เวลา','บัญชี','สิทธิ์','ช่องทาง','ผลลัพธ์','IP','รายละเอียด'])tr.append(el('th',label));head.append(tr);const body=el('tbody');table.append(head,body);wrap.append(table);area.append(wrap);
+ let cursor=null;const status=el('p');status.setAttribute('role','status');const more=btn('โหลดเพิ่มเติม',load);area.append(status,more);
+ const outcomes={success:'สำเร็จ',failed:'ไม่สำเร็จ',blocked:'ถูกจำกัดการลอง'};const reasons={invalid_credentials:'ข้อมูลเข้าสู่ระบบไม่ถูกต้อง',rate_limit:'ลองเข้าสู่ระบบถี่เกินกำหนด',google_verification_failed:'ตรวจสอบ Google ไม่ผ่าน / ยกเลิก'};
+ async function load(){more.disabled=true;try{const r=await fetch('/api/login-history'+(cursor?'?cursor='+encodeURIComponent(cursor):''),{cache:'no-store'});if(!r.ok)throw Error(await r.text());const page=await r.json();for(const row of page.rows){const line=el('tr');for(const value of [new Date(row.time).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'medium',timeStyle:'medium'}),row.account||'ไม่ทราบบัญชี',{owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม'}[row.role]||'—',row.provider==='google'?'Google':'Local',outcomes[row.result]||row.result,row.ip||'ไม่ได้รับ IP',reasons[row.reason]||'—'])line.append(el('td',value));body.append(line)}cursor=page.cursor;more.hidden=!cursor;status.textContent=body.children.length?'แสดง '+body.children.length+' รายการ (ใหม่ไปเก่า)':'ยังไม่มีประวัติการเข้าสู่ระบบ'}catch(error){status.textContent=error.message}finally{more.disabled=false}}
+ await load();
+}
+async function loadManagement(mode,area,inside=false){
+ if(mode==='users'&&!inside){
+ const tabs=el('div');tabs.className='filters';const content=el('div');area.append(tabs,content);
+ const select=async key=>{for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.key===key));const pane=el('div');content.replaceChildren(pane);try{if(key==='history')await loginHistoryPanel(pane);else await loadManagement('users',pane,true)}catch(error){pane.replaceChildren(el('p',error.message))}};
+ for(const [key,label] of [['accounts','จัดการบัญชี'],['history','ประวัติการเข้าสู่ระบบ']]){const b=btn(label,()=>select(key));b.dataset.key=key;tabs.append(b)}await select('accounts');return
+ }
+
  const r=await fetch('/api/'+mode,{cache:'no-store'});if(!r.ok)throw Error(await r.text());const rows=await r.json();
  if(mode==='trash'){
   if(!rows.length)area.append(el('p','ถังขยะว่าง'));

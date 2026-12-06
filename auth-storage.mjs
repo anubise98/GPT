@@ -1,5 +1,5 @@
 // Authentication records live in D1; catalog, images and audit records remain in R2.
-const isAuthKey = key => /^(accounts|google-accounts|sessions|limits)\//.test(key);
+const isAuthKey = key => /^(accounts|google-accounts|sessions|limits|login-history)\//.test(key);
 const stores=new WeakMap();
 export function authStorage(bucket,db){
  if(!db)throw Error('AUTH_DB binding is required');
