@@ -1347,7 +1347,6 @@ function dashboardPanel(){
 
   const tabs=el('div');tabs.className='dash-tabs';
   const chartBox=el('div');
-  const tableWrap=el('div');
   const periods=[['daily','รายวัน (14 วันล่าสุด)'],['weekly','รายสัปดาห์ (8 สัปดาห์)'],['monthly','รายเดือน (12 เดือน)'],['yearly','รายปี']];
   let active='daily';
   const tabBtns=new Map();
@@ -1366,19 +1365,12 @@ function dashboardPanel(){
     col.append(val,bar,lbl);chart.append(col)
    }
    chartBox.append(chart);
-   tableWrap.replaceChildren();
-   const table=el('table');table.className='dash-table';
-   const thead=el('thead'),hr=el('tr');hr.append(el('th','ช่วงเวลา'),el('th','ยอดคลิกเข้าชม (ครั้ง)'));thead.append(hr);
-   const tbody=el('tbody');
-   for(const item of [...rows].reverse()){
-    const tr=el('tr');tr.append(el('td',item.key),el('td',item.views.toLocaleString('en-US')));tbody.append(tr)
-   }
-   table.append(thead,tbody);tableWrap.append(table)
+
   }
   for(const [k,lbl] of periods){
    const b=btn(lbl,()=>drawPeriod(k));tabBtns.set(k,b);tabs.append(b)
   }
-  area.append(tabs,chartBox,tableWrap);
+  area.append(tabs,chartBox);
   drawPeriod(active)
  }
  load().catch(err=>area.replaceChildren(el('p',err.message)))
