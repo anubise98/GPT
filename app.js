@@ -1583,7 +1583,8 @@ function securityPanel(){
    }
   }else{
    const note=el('div');note.className='sec-cf-note';
-   note.append(el('p',cf.error?('Cloudflare API: '+cf.error):'ระบบ Security Log บนเว็บของเรากำลังบันทึกเหตุการณ์อัตโนมัติ (เช่น เดารหัสผ่านผิด, สแปมฟอร์ม, ยิงเข้าหลังบ้าน, คำขอข้ามโดเมน) ดูได้ทันทีโดยไม่ต้องเข้า Cloudflare'));
+   const miss=cf.missing?.length?' (ระบบยังไม่พบค่า: '+cf.missing.join(', ')+')':'';
+   note.append(el('p',cf.error?('Cloudflare API: '+cf.error):'ระบบ Security Log บนเว็บของเรากำลังบันทึกเหตุการณ์อัตโนมัติ (เช่น เดารหัสผ่านผิด, สแปมฟอร์ม, ยิงเข้าหลังบ้าน, คำขอข้ามโดเมน) ดูได้ทันทีโดยไม่ต้องเข้า Cloudflare'+miss));
    const details=el('details');
    const sum=el('summary','วิธีเชื่อมต่อสถิติจาก Cloudflare API มาแสดงเพิ่ม (ตัวเลือกเสริม)');
    const steps=el('p','1) สร้าง API Token ใน Cloudflare (สิทธิ์ Zone → Analytics → Read)  2) เพิ่ม Secret ชื่อ CF_API_TOKEN และตัวแปร CF_ZONE_ID ใน Cloudflare Worker Settings → Variables and Secrets');

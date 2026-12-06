@@ -27,6 +27,7 @@
   ],
   "vars": {
     "AUTH_ORIGIN": "https://www.shirtdd.com",
-    "GOOGLE_OWNER_EMAIL": "bas.phumin@gmail.com"
+    "GOOGLE_OWNER_EMAIL": "bas.phumin@gmail.com",
+    "CF_ZONE_ID": "cc4c12e49468ad4371cc4148b6e75913"
   }
 }

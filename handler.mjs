@@ -325,7 +325,7 @@ async function logSecurityEvent(bucket,db,{type,status,method,path,ip,country,de
  }
 }
 async function readCloudflareSecurity(cfToken,cfZoneId,days=7){
- if(!cfToken||!cfZoneId)return {configured:false};
+ if(!cfToken||!cfZoneId)return {configured:false,missing:[!cfToken&&'CF_API_TOKEN',!cfZoneId&&'CF_ZONE_ID'].filter(Boolean)};
  const since=bangkokDay(Date.now()-Math.max(1,days)*86400000),until=bangkokDay(Date.now()+86400000);
  const query=`query($zoneTag:String!,$since:Date!,$until:Date!){viewer{zones(filter:{zoneTag:$zoneTag}){httpRequests1dGroups(limit:31,filter:{date_geq:$since,date_lt:$until}){dimensions{date}sum{requests cachedRequests threats pageViews countryMap{clientCountryName requests threats}}}}}}`;
  try{
