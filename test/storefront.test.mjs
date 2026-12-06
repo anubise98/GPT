@@ -264,7 +264,7 @@ test('hero supports bold/normal weights, expanded font sizes, and brand logo/fav
   assert.equal(catalog.hero.weights.title, 'bold');
 
   const html = await (await handle(new Request('https://store.example/'), bucket, async p => new Response(p === '/index.html' ? '{{favicon}}{{brandLogo}}{{hero}}{{visitorCount}}' : p))).text();
-  assert.match(html, /rel="icon" href="\/media\/.+\.png"/);
+  assert.match(html, /rel="icon" href="\/assets\/favicon-default\.svg"/);
   assert.match(html, /class="brand-logo" src="\/media\/.+\.png"/);
   assert.match(html,/--logo-width:240px;--logo-mobile-width:160px/);
   assert.match(html, /--fs-desktop:260%;--fs-mobile:260%;--fw:700/);

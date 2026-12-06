@@ -76,3 +76,28 @@ test('logo widths validate independently, persist and render on initial header',
  assert.equal((await f.post('hero',{...hero,title:'Changed text only'})).status,201);
  assert.equal((await f.catalog()).hero.logoWidth,240);
 });
+
+test('favicon upload is independent of logo and persists through hero updates',async()=>{
+ const f=fixture(),before=await f.catalog();
+ const owner={userId:'owner',email:'owner@example.com',owner:'owner@example.com'};
+ const png=new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13,0x49,0x48,0x44,0x52,0,0,0,1,0,0,0,1,8,2,0,0,0]);
+ const upload=async(auth=owner,bytes=png)=>{
+  const form=new FormData();form.append('metadata','{}');form.append('image',new Blob([bytes],{type:'image/png'}),'favicon.png');
+  return handle(new Request('https://store.example/api/favicon',{method:'POST',headers:{Origin:'https://store.example'},body:form}),f.bucket,f.assets,auth);
+ };
+ assert.ok([401,403].includes((await upload({})).status));
+ assert.equal((await upload(owner,new Uint8Array(2*1024*1024+1))).status,400);
+ assert.equal((await upload(owner,new Uint8Array([1,2,3]))).status,400);
+ assert.equal((await upload()).status,201);
+ const after=await f.catalog();assert.match(after.hero.favicon,/^\/media\/.+\.png$/);
+ assert.equal(after.hero.logo,before.hero.logo);
+ assert.equal((await handle(new Request('https://store.example'+after.hero.favicon),f.bucket,f.assets)).status,200);
+ assert.equal((await f.post('hero',{...before.hero,removeLogo:true})).status,201);
+ assert.equal((await f.catalog()).hero.favicon,after.hero.favicon);
+ const html=await(await handle(new Request('https://store.example/'),f.bucket,async()=>new Response('{{favicon}}'))).text();
+ assert.ok(html.includes(after.hero.favicon));
+ assert.equal((await f.post('favicon',{remove:true})).status,201);
+ assert.equal((await f.catalog()).hero.favicon,'');
+ const fallback=await(await handle(new Request('https://store.example/'),f.bucket,async()=>new Response('{{favicon}}'))).text();
+ assert.ok(fallback.includes('/assets/favicon-default.svg'));
+});

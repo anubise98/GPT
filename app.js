@@ -35,10 +35,10 @@ function photo(src,alt,cl){if(!src){const empty=el('span','ยังไม่ม
 function openPanel(title){panel.replaceChildren(el('h2',title));$('msg').textContent='';if(!workspace&&!modal.open)modal.showModal()}
 document.querySelector('.close')?.addEventListener('click',()=>modal.close());
 const brandName=()=>data.hero.brand||data.hero.eyebrow||data.footer.name||'';
-function syncFavicon(logoUrl){
+function syncFavicon(faviconUrl){
  let link=$('siteFavicon')||document.querySelector('link[rel~="icon"]');
  if(!link){link=el('link');link.id='siteFavicon';link.rel='icon';document.head.append(link)}
- link.href=logoUrl||'data:,'
+ link.href=faviconUrl||'/assets/favicon-default.svg'
 }
 function renderBrandNode(container,text,logoUrl=data?.hero?.logo){
  container.replaceChildren();
@@ -116,11 +116,11 @@ function applyTheme(t){
  root.setProperty('--border',theme.border);
  for(const [key,prefix] of [['menuIntensity','menu'],['submenuIntensity','submenu']]){const c=menuTabColors(theme,key);root.setProperty('--'+prefix+'-bg',c.bg);root.setProperty('--'+prefix+'-ink',c.ink)}
 }
-async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';syncFavicon(data.hero.logo);if(workspace){renderBrandNode($('adminBrand'),brandName())}else{render();renderHero();renderSections();trackVisit()}}
+async function refresh(){const r=await fetch('/api/catalog');if(!r.ok)throw Error('โหลดแคตตาล็อกไม่สำเร็จ');data=await r.json();if(!data.categories.includes(filter))filter='';syncFavicon(data.hero.favicon);if(workspace){renderBrandNode($('adminBrand'),brandName())}else{render();renderHero();renderSections();trackVisit()}}
 function render(){
  applyTheme(data.theme);
  const brand=brandName(),brandEl=document.querySelector('header .brand');if(brandEl)renderBrandNode(brandEl,brand);
- syncFavicon(data.hero.logo);
+ syncFavicon(data.hero.favicon);
  document.title=(data.seo?.enabled&&data.seo.title)||brand||data.hero.title||'หน้าร้าน';
  document.documentElement.style.setProperty('--mobile-cols',String(data.mobile?.columns===1?1:2));
  document.documentElement.style.setProperty('--mobile-nav-size',(data.mobile?.navFontSize??100)+'%');
@@ -606,13 +606,33 @@ function footerPanel(){
   catch(error){$('msg').textContent=error.message;save.disabled=false}
  }
 }
+
+function faviconPanel(){
+ const form=el('form');form.className='panel';panel.append(form);
+ form.append(el('h3','แฟวิคอน — ไอคอนบนแท็บเบราว์เซอร์'),el('p','แยกจากโลโก้บนเฮดเดอร์ แนะนำภาพสี่เหลี่ยมจัตุรัส 512 × 512 px แบบ PNG / JPG / WebP สูงสุด 2 MB เมื่อไม่เลือกรูปจะใช้ไอคอนปกเสื้อสีเขียว'));
+ const picker=fileField(form);picker.required=false;picker.previousSibling.textContent='แฟวิคอน (PNG / JPG / WebP สูงสุด 2 MB)';
+ const samples=el('div');samples.style.cssText='display:flex;flex-wrap:wrap;gap:12px';form.append(samples);
+ let objectUrl='';
+ function preview(){samples.replaceChildren();for(const [bg,fg] of [['#f4f5f2','#163444'],['#202a32','#ffffff']]){
+  const tab=el('div');tab.style.cssText='display:flex;align-items:center;gap:10px;padding:12px 20px;border:1px solid #8eaaa0;border-radius:8px;background:'+bg+';color:'+fg;
+  const img=el('img');img.src=objectUrl||data.hero.favicon||'/assets/favicon-default.svg';img.alt='ตัวอย่างแฟวิคอน';img.style.cssText='width:24px;height:24px;object-fit:contain';
+  tab.append(img,el('span','SHIRT DEE DEE'));samples.append(tab);
+ }}
+ picker.onchange=()=>{if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=picker.files[0]?URL.createObjectURL(picker.files[0]):'';preview()};
+ preview();
+ const save=el('button','บันทึกแฟวิคอน');form.append(save);
+ form.onsubmit=async e=>{e.preventDefault();const file=picker.files[0];if(!file){$('msg').textContent='กรุณาเลือกรูปแฟวิคอน';return}if(file.size>2*1024*1024){$('msg').textContent='แฟวิคอนต้องไม่เกิน 2 MB';return}save.disabled=true;try{await mutate('favicon',{image:file},'hero')}catch(err){$('msg').textContent=err.message;save.disabled=false}};
+ form.append(btn('ใช้แฟวิคอนเริ่มต้น',async()=>{try{await mutate('favicon',{remove:true},'hero')}catch(err){$('msg').textContent=err.message}}));
+}
+
 function heroPanel(){
+ faviconPanel();
  const form=el('form');form.className='panel';panel.append(form);
  const brandWrap=el('label','ชื่อแบรนด์ / เมนูมุมซ้ายบนหน้าเว็บ'),brandInput=el('input');
  brandInput.maxLength=100;brandInput.placeholder='เช่น Shirt-Uniform';
  brandInput.value=data.hero.brand!==undefined?data.hero.brand:brandName();
  brandWrap.append(brandInput);form.append(brandWrap);
- const logoPicker=fileField(form);logoPicker.required=false;logoPicker.previousSibling.textContent='รูปโลโก้หน้าชื่อแบรนด์ & Favicon แท็บเว็บ (JPG / PNG / WebP)';
+ const logoPicker=fileField(form);logoPicker.required=false;logoPicker.previousSibling.textContent='โลโก้บนเฮดเดอร์เท่านั้น (JPG / PNG / WebP)';
  const logoRow=el('div');logoRow.className='extras-qr-row';
  const logoThumb=el('img');logoThumb.alt='โลโก้แบรนด์';
  let removeLogoFlag=false,logoObjectUrl='';
@@ -1931,7 +1951,7 @@ function slidePanel(){
  };
 }
 const roles={owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม',remove:'ลบสิทธิ์'};
-const actions={'section-order':'จัดลำดับเมนู','section-lock':'เปิด–ปิดการแก้ไขเมนู',seo:'แก้ไขการตั้งค่า SEO','empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',theme:'แก้ไขธีมและฟอนต์เว็บไซต์',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
+const actions={favicon:'แก้ไขแฟวิคอน','section-order':'จัดลำดับเมนู','section-lock':'เปิด–ปิดการแก้ไขเมนู',seo:'แก้ไขการตั้งค่า SEO','empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',theme:'แก้ไขธีมและฟอนต์เว็บไซต์',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
 async function loadManagement(mode,area){
  const r=await fetch('/api/'+mode,{cache:'no-store'});if(!r.ok)throw Error(await r.text());const rows=await r.json();
  if(mode==='trash'){

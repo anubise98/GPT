@@ -93,6 +93,7 @@ function records(rows,trash=new Map()){
   if(row.kind==='mobile-display')mobile={...mobile,...row.mobile};
   if(row.kind==='theme')theme={...theme,...row.theme};
   if(row.kind==='seo')seo={...defaultSeo,...row.seo};
+  if(row.kind==='favicon')hero.favicon=row.favicon;
   if(row.kind==='footer')footer=row.footer;
   if(row.kind==='hero')hero={...hero,...row.hero};
   if(row.kind==='collection')collection={...collection,...row.collection};
@@ -177,6 +178,7 @@ function mediaIn(catalog,trash){
  for(const p of catalog.products)for(const s of p.images)urls.add(s);
  for(const s of catalog.slides)urls.add(s.image);
  if(catalog.hero?.logo)urls.add(catalog.hero.logo);
+ if(catalog.hero?.favicon)urls.add(catalog.hero.favicon);
  for(const s of catalog.sections){for(const i of s.images)urls.add(i.src);if(s.extras?.lineQr)urls.add(s.extras.lineQr);if(s.extras?.textQr)urls.add(s.extras.textQr)}
  for(const t of trash.values()){const s=t.snapshot;if(t.target==='section-photos')for(const image of s.images)urls.add(image.src);if(t.target==='section-photo')urls.add(s.image.src);if(t.target==='section')for(const entry of s.entries){for(const image of entry.images)urls.add(image.src);if(entry.extras?.lineQr)urls.add(entry.extras.lineQr);if(entry.extras?.textQr)urls.add(entry.extras.textQr)}if(t.target==='photo')urls.add(s.src);if(t.target==='slide')urls.add(s.image);if(t.target==='product')for(const u of s.images)urls.add(u)}
  return urls
@@ -399,7 +401,7 @@ async function storefront(bucket,assets,db,requestUrl){
  const metadata=seoHead(activeSeo,{title:brand||hero.title||'หน้าร้าน',description:hero.description,brand},requestUrl);
  const parts={
   brand:escape(brand),brandLogo:logo?'<img class="brand-logo" src="'+logo+'" alt="" style="--logo-width:'+(hero.logoWidth??44)+'px;--logo-mobile-width:'+(hero.logoMobileWidth??44)+'px">':'',
-  favicon:logo?'<link id="siteFavicon" rel="icon" href="'+logo+'">':'<link id="siteFavicon" rel="icon" href="data:,">',
+  favicon:'<link id="siteFavicon" rel="icon" href="'+escape(hero.favicon||'/assets/favicon-default.svg')+'">',
   fontUrl:escape(fontUrl),themeStyle,
   visitorCount:'<strong class="vc-num" title="ยอดผู้เข้าชมเว็บไซต์">'+totalViews.toLocaleString('en-US')+'</strong>',
   title:escape(metadata.title),seoHead:metadata.head,footerName:escape(footer.name),footerDescription:escape(footer.description),
@@ -488,10 +490,10 @@ async function routeRequest(req,bucket,assets,context={}){
   return privateJson([...mediaIn(records(events),new Map())].filter(src=>mediaPath.test(src)&&!saved.has(previewKey(src))))
  }
  if(req.method==='GET'){if(/^\/media\/[\w-]+\.(jpeg|png|webp)$/.test(path)){const {media}=await publicSnapshot(bucket);if(!media.has(path))return reply('',404);const preview=url.searchParams.get('size')==='preview'&&await bucket.get(previewKey(path));const obj=preview||await bucket.get(path.slice(1));const cacheHeader='public, max-age=604800, stale-while-revalidate=2592000';if(obj?.httpEtag&&req.headers.get('If-None-Match')===obj.httpEtag)return new Response(null,{status:304,headers:{ETag:obj.httpEtag,'Cache-Control':cacheHeader}});return obj?new Response(obj.body,{headers:{...(obj.httpEtag?{ETag:obj.httpEtag}:{}),'Content-Type':preview?'image/webp':'image/'+path.split('.').pop(),'Cache-Control':cacheHeader,'X-Content-Type-Options':'nosniff'}}):reply('',404)}return assets(path)}
- if(req.method!=='POST'||!['/api/section-order','/api/section-lock','/api/seo','/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/slide-order','/api/mobile-display','/api/theme','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
+ if(req.method!=='POST'||!['/api/favicon','/api/section-order','/api/section-lock','/api/seo','/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/slide-order','/api/mobile-display','/api/theme','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
  const contentType=req.headers.get('Content-Type')||'';
- const multipart=contentType.startsWith('multipart/form-data')&&['/api/photo-preview','/api/hero','/api/product','/api/photo','/api/section-photo','/api/section-content','/api/slide','/api/edit'].includes(path);
+ const multipart=contentType.startsWith('multipart/form-data')&&['/api/favicon','/api/photo-preview','/api/hero','/api/product','/api/photo','/api/section-photo','/api/section-content','/api/slide','/api/edit'].includes(path);
  if(!multipart&&!contentType.startsWith('application/json'))return reply('',415);
  const limit=multipart?(path==='/api/section-content'?maxImageBytes*2:maxImageBytes)+maxPreviewBytes+65536:path==='/api/inquiry'?12000:['/api/login','/api/logout'].includes(path)?4096:2850000;
  const tooLarge=()=>reply('รูปภาพต้องมีขนาดไม่เกิน 20 MB ต่อรูป',413);
@@ -549,7 +551,15 @@ async function routeRequest(req,bucket,assets,context={}){
  const validScale=value=>Number.isInteger(value)&&value>=40&&value<=300;
  const validMobileScale=value=>Number.isInteger(value)&&value>=30&&value<=300;
 
- if(kind==='section-lock'){
+ if(kind==='favicon'){
+  if(data.remove===true){row={kind,favicon:''};description='ใช้แฟวิคอนเริ่มต้น'}
+  else{
+   if(!multipart||!(data.image instanceof Blob)||data.image.size>2*1024*1024)return reply('แฟวิคอนต้องเป็นรูป PNG / JPG / WebP ไม่เกิน 2 MB',400);
+   const img=await decodeImage(data.image);if(!img)return reply('ไฟล์แฟวิคอนไม่ถูกต้อง',400);
+   const key='media/'+crypto.randomUUID()+'.'+img.type;await bucket.put(key,img.bytes);
+   row={kind,favicon:'/'+key};description='แก้ไขแฟวิคอนแยกจากโลโก้';
+  }
+ }else if(kind==='section-lock'){
   const section=catalog.sections.find(s=>s.id===data.id);
   if(!section)return reply('ไม่พบเมนู',404);
   if(typeof data.locked!=='boolean')return reply('สถานะการล็อกไม่ถูกต้อง',400);
