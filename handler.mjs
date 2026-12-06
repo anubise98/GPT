@@ -1,3 +1,4 @@
+import {saveInsight,readInsights} from './insights.mjs';
 import {defaultSeo,validateSeo,seoHead,seoDiscovery} from './seo.mjs';
 import {localIdentity,writeAccount,localLogin,localLogout} from './accounts.mjs';
 const initialCategories=['เชิ้ตออฟฟิศ','เชิ้ตงานบริการ'];
@@ -446,6 +447,17 @@ async function routeRequest(req,bucket,assets,context={}){
  if(path==='/login'&&req.method==='GET')return assets('/login.html');
  if(req.method==='GET'&&['/robots.txt','/sitemap.xml'].includes(path))return seoDiscovery(path,(await publicSnapshot(bucket)).catalog.seo);
  if(req.method==='GET'&&path==='/api/catalog')return privateJson((await publicSnapshot(bucket)).catalog);
+ if(req.method==='POST'&&path==='/api/insights'){
+  if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
+  if(Number(req.headers.get('Content-Length'))>2048)return reply('ข้อมูลใหญ่เกินไป',413);
+  if(await hitLimit(bucket,'insights',context.ip,120,60000))return reply('Too many events',429);
+  let event;try{const body=await req.text();if(body.length>2048)return reply('',413);event=JSON.parse(body)}catch{return reply('',400)}
+  if(!event||typeof event!=='object'||typeof event.kind!=='string')return reply('',400);
+  if(event.kind==='visit'&&await hitLimit(bucket,'insight-visit',context.ip,1,1800000))return privateJson({deduped:true});
+  const catalog=['image','category'].includes(event.kind)?(await publicSnapshot(bucket)).catalog:{sections:[]};
+  const saved=await saveInsight(context.db,event,req,catalog);
+  return saved?privateJson({ok:true}):reply('Invalid event or analytics unavailable',400)
+ }
  if(req.method==='POST'&&path==='/api/visit'){
   if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
   if(await hitLimit(bucket,'visit',context.ip,1,1800000))return privateJson({total:await readTotalViews(bucket,context.db),deduped:true});
@@ -469,7 +481,7 @@ async function routeRequest(req,bucket,assets,context={}){
   if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
   return privateJson(await purgeExpired(bucket))
  }
- if(req.method==='GET'&&path==='/api/analytics')return privateJson(await readVisitStats(bucket,context.db));
+ if(req.method==='GET'&&path==='/api/analytics')return privateJson({...await readVisitStats(bucket,context.db),insights:await readInsights(context.db,Number(url.searchParams.get('days')))});
  if(req.method==='GET'&&path==='/api/local-users')return privateJson((await readEvents(bucket,'accounts/')).map(({username,role,createdAt,updatedAt})=>({username,role,createdAt:createdAt||null,updatedAt:updatedAt||null})));
  if(req.method==='GET'&&path==='/api/trash'){
   const trash=new Map();records(events,trash);return privateJson([...trash.values()].filter(t=>Date.now()<t.expires).map(({snapshot,...item})=>item).reverse())
