@@ -4,6 +4,13 @@
 
 ---
 
+## v1.23 — 2026-12-06
+**เปลี่ยนโดเมนหลักเป็น `https://www.shirtdd.com` สำหรับการเข้าสู่ระบบหลังบ้าน (Google OAuth) และ SEO**
+- อัปเดต `AUTH_ORIGIN` ใน `wrangler.jsonc` จาก `https://shirt-uniform.iamreminder-bas.workers.dev` เป็น `https://www.shirtdd.com` เพื่อแก้ปัญหา `Invalid origin` เมื่อเข้าสู่ระบบหลังบ้านผ่านโดเมนหลักแบบ `www`
+- ไฟล์ที่แก้ไข: `wrangler.jsonc`, `CHANGELOG.md`
+
+---
+
 ## Unreleased — 2026-12-04
 **เตรียมระบบ SEO ในหลังบ้าน**
 - เพิ่มเมนู SEO และการค้นหา พร้อมคำอธิบายภาษาไทย ตัวนับความยาวและตัวอย่างผลค้นหา

@@ -26,7 +26,7 @@
     }
   ],
   "vars": {
-    "AUTH_ORIGIN": "https://shirt-uniform.iamreminder-bas.workers.dev",
+    "AUTH_ORIGIN": "https://www.shirtdd.com",
     "GOOGLE_OWNER_EMAIL": "bas.phumin@gmail.com"
   }
 }
