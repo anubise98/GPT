@@ -1792,6 +1792,7 @@ function securityPanel(){
 }
 const adminGroups=[
  ['ภาพรวม',[['dashboard','สรุปยอดผู้เข้าชม']]],
+ ['งานขาย',[['requests','คำขอใบเสนอราคา']]],
  ['คลังรูปตามหมวด',[]],
  ['หน้าร้าน',[['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['seo','SEO และการค้นหา'],['slides','สไลด์หน้าแรก'],['menus','เมนูและเนื้อหา']]],
  ['ดูแลระบบ',[['users','ผู้ใช้งาน'],['trash','ถังขยะ'],['history','ประวัติการแก้ไข'],['security','Security']]]
@@ -1825,7 +1826,7 @@ function admin(mode='menus'){
   openPanel(active.textContent);document.title=[active.textContent,brandName()].filter(Boolean).join(' · ');
   if(location.hash!=='#'+mode)history.replaceState(null,'','#'+mode)
   if(mode.startsWith('menu-')){selectedMenuId=mode.slice(5);return menuPanel(true)}
- }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['dashboard','สรุปยอดผู้เข้าชม'],['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['seo','SEO และการค้นหา'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข'],['security','Security']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='dashboard')return dashboardPanel();if(mode==='security')return securityPanel();if(mode==='theme')return themePanel();if(mode==='seo')return seoPanel();if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='desktop')return desktopPanel();if(mode==='mobile')return mobilePanel();if(mode==='menus')return menuPanel();if(['users','history','trash'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
+ }else{openPanel('จัดการร้าน');const tabs=el('div');tabs.className='filters';for(const [k,v] of [['dashboard','สรุปยอดผู้เข้าชม'],['requests','คำขอใบเสนอราคา'],['hero','ข้อความหน้าแรก'],['theme','ธีมและฟอนต์เว็บไซต์'],['desktop','การแสดงผลบนเว็บ'],['mobile','การแสดงผลบนมือถือ'],['footer','ส่วนท้ายเว็บไซต์'],['seo','SEO และการค้นหา'],['slides','สไลด์หน้าแรก'],['trash','ถังขยะ'],['menus','เมนูหน้าเว็บ'],['users','ผู้ใช้งาน'],['history','ประวัติการแก้ไข'],['security','Security']]){const b=btn(v,()=>admin(k));b.setAttribute('aria-pressed',k===mode);tabs.append(b)}panel.append(tabs);}if(mode==='dashboard')return dashboardPanel();if(mode==='security')return securityPanel();if(mode==='theme')return themePanel();if(mode==='seo')return seoPanel();if(mode==='footer')return footerPanel();if(mode==='hero')return heroPanel();if(mode==='desktop')return desktopPanel();if(mode==='mobile')return mobilePanel();if(mode==='menus')return menuPanel();if(['users','history','trash','requests'].includes(mode)){const area=el('section');area.className='panel';panel.append(area);loadManagement(mode,area).catch(err=>area.replaceChildren(el('p',err.message)));return}if(mode==='remove')return removalPanel();if(mode==='slides')return slidePanel();const f=el('form');f.className='panel';panel.append(f);let payload;
 if(mode==='category'){const name=field(f,'ชื่อหมวดหมู่','text');name.maxLength=80;payload=()=>({name:name.value})}
 if(mode==='product'){const name=field(f,'ชื่อรุ่นเสื้อ','text'),category=field(f,'หมวดหมู่','',data.categories),price=priceField(f),file=fileField(f);name.maxLength=80;payload=async()=>({name:name.value,category:category.value,price:price.value===''?null:price.valueAsNumber,image:await readFile(file)})}
 if(mode==='photo'){const item=field(f,'เพิ่มรูปให้สินค้า','',data.products.map(p=>p.name));const file=fileField(f);payload=async()=>({id:data.products[item.selectedIndex].id,image:await readFile(file)})}
@@ -2255,6 +2256,28 @@ async function loginHistoryPanel(area){
  async function load(){more.disabled=true;try{const r=await fetch('/api/login-history'+(cursor?'?cursor='+encodeURIComponent(cursor):''),{cache:'no-store'});if(!r.ok)throw Error(await r.text());const page=await r.json();for(const row of page.rows){const line=el('tr');for(const value of [new Date(row.time).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'medium',timeStyle:'medium'}),row.account||'ไม่ทราบบัญชี',{owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม'}[row.role]||'—',row.provider==='google'?'Google':'Local',outcomes[row.result]||row.result,row.ip||'ไม่ได้รับ IP',reasons[row.reason]||'—'])line.append(el('td',value));body.append(line)}cursor=page.cursor;more.hidden=!cursor;status.textContent=body.children.length?'แสดง '+body.children.length+' รายการ (ใหม่ไปเก่า)':'ยังไม่มีประวัติการเข้าสู่ระบบ'}catch(error){status.textContent=error.message}finally{more.disabled=false}}
  await load();
 }
+function renderQuoteRequests(rows,area){
+ if(!rows.length){area.append(el('p','ยังไม่มีคำขอใบเสนอราคา'));return}
+ const formatTime=new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'medium',timeStyle:'short'});
+ for(const row of rows){
+  const entry=el('details'),summary=el('summary'),reference=row.id.slice(0,8);
+  let done=row.done===true;
+  const updateSummary=()=>{summary.textContent=row.org+' · '+reference+' · '+(done?'ดำเนินการแล้ว':'รอดำเนินการ')};
+  updateSummary();entry.className='request-detail';
+  const submitted=new Date(row.time);
+  entry.append(summary,el('div',row.items),el('div','จำนวนรวม '+row.quantity+' ตัว'),el('div','ติดต่อกลับ '+row.contact));
+  if(Number.isFinite(submitted.getTime()))entry.append(el('div',formatTime.format(submitted)+' (เวลาไทย)'));
+  const label=el('label','ดำเนินการแล้ว'),check=el('input'),feedback=el('div');
+  check.type='checkbox';check.checked=done;label.prepend(check);feedback.setAttribute('role','status');
+  check.onchange=async()=>{
+   const next=check.checked;check.disabled=true;feedback.textContent='';
+   try{await postChange('request-status',{id:row.id,done:next});done=next;updateSummary();feedback.textContent='บันทึกแล้ว'}
+   catch{check.checked=done;feedback.textContent='บันทึกสถานะไม่สำเร็จ กรุณาลองอีกครั้ง'}
+   finally{check.disabled=false}
+  };
+  entry.append(label,feedback);area.append(entry,el('hr'))
+ }
+}
 async function loadManagement(mode,area,inside=false){
  if(mode==='users'&&!inside){
  const tabs=el('div');tabs.className='filters';const content=el('div');area.append(tabs,content);
@@ -2263,6 +2286,7 @@ async function loadManagement(mode,area,inside=false){
  }
 
  const r=await fetch('/api/'+mode,{cache:'no-store'});if(!r.ok)throw Error(await r.text());const rows=await r.json();
+ if(mode==='requests')return renderQuoteRequests(rows,area);
  if(mode==='trash'){
   if(!rows.length)area.append(el('p','ถังขยะว่าง'));
   if(rows.length){
