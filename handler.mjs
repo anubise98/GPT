@@ -546,7 +546,7 @@ async function storefront(bucket,assets,db,requestUrl){
   favicon:'<link id="siteFavicon" rel="icon" href="'+escape(hero.favicon||'/assets/favicon-default.svg')+'">',
   fontUrl:escape(fontUrl),themeStyle,
   visitorCount:'<strong class="vc-num" title="ยอดผู้เข้าชมเว็บไซต์">'+totalViews.toLocaleString('en-US')+'</strong>',
-  title:escape(metadata.title),seoHead:metadata.head,trustSection:renderTrustHtml(activeSeo),guideSection:renderGuideHtml(activeSeo),ssrSections,
+  title:escape(metadata.title),seoHead:metadata.head,trustSection:renderTrustHtml(activeSeo),guideSection:renderGuideHtml(activeSeo,sections),ssrSections,
   footerName:escape(footer.name),footerDescription:escape(footer.description),
   links:roots.map(item=>'<a href="'+anchor(item)+'">'+escape(item.name)+'</a>').join(''),
   hero:[['small','eyebrow'],['h1','title'],['p','description'],['a','button']].map(([tag,key])=>{
