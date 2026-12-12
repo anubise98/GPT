@@ -99,9 +99,14 @@ export function renderProcessHtml(config){
  const items=(Array.isArray(config?.process)&&config.process.length?config.process:defaultProcessSteps).filter(x=>x&&x.title);
  return items.map((it,i)=>'<li><b class="process-num">'+(i+1)+'</b><div class="process-copy"><strong>'+seoEscape(it.title)+'</strong>'+(it.desc?'<span>'+seoEscape(it.desc)+'</span>':'')+'</div></li>').join('');
 }
-export function renderGuideHtml(config){
+export function renderGuideHtml(config,sections=[]){
  if(config?.showGuide===false)return '';
- return '<section class="seo-guide" id="order-guide" aria-label="ขั้นตอนการสั่งตัดและคำถามที่พบบ่อย"><div class="wrap seo-guide-grid"><div class="seo-card"><h2>ขั้นตอนสั่งตัดเสื้อเชิ้ตยูนิฟอร์ม</h2><p class="seo-sub">บริการครบจบในที่เดียว สำหรับองค์กร บริษัท และทีมงาน</p><ol class="process-steps">'+renderProcessHtml(config)+'</ol><div class="seo-cta-row"><button type="button" id="seoQuoteBtn">ขอใบเสนอราคาทันที</button><a class="btn secondary" href="#contact">ติดต่อสอบถาม / แอด LINE</a></div></div><div class="seo-card"><h2>คำถามที่พบบ่อย (FAQ)</h2><p class="seo-sub">ข้อมูลเบื้องต้นก่อนสั่งทำเสื้อเชิ้ตพนักงานและชุดยูนิฟอร์ม</p><div class="faq-list">'+renderFaqHtml(config)+'</div></div></div></section>';
+ const contact=s=>s.anchor==='contact'||s.id==='order-contact'||s.name?.includes('ติดต่อ');
+ const choices=sections.filter(s=>s.extras?.lineUrl||s.extras?.lineId);
+ const line=(choices.find(contact)||choices[0])?.extras;
+ const href=line?.lineUrl||(line?.lineId?'https://line.me/R/ti/p/'+encodeURIComponent(line.lineId):'');
+ const destination=href?'href="'+seoEscape(href)+'" target="_blank" rel="noopener noreferrer"':'href="#contact"';
+ return '<section class="seo-guide" id="order-guide" aria-label="ขั้นตอนการสั่งตัดและคำถามที่พบบ่อย"><div class="wrap seo-guide-grid"><div class="seo-card"><h2>ขั้นตอนสั่งตัดเสื้อเชิ้ตยูนิฟอร์ม</h2><p class="seo-sub">บริการครบจบในที่เดียว สำหรับองค์กร บริษัท และทีมงาน</p><ol class="process-steps">'+renderProcessHtml(config)+'</ol><div class="seo-cta-row"><button type="button" id="seoQuoteBtn">ขอใบเสนอราคาทันที</button><a class="btn secondary" '+destination+'>ติดต่อสอบถาม / แอด LINE</a></div></div><div class="seo-card"><h2>คำถามที่พบบ่อย (FAQ)</h2><p class="seo-sub">ข้อมูลเบื้องต้นก่อนสั่งทำเสื้อเชิ้ตพนักงานและชุดยูนิฟอร์ม</p><div class="faq-list">'+renderFaqHtml(config)+'</div></div></div></section>';
 }
 export function seoHead(config,fallback,requestUrl,sections=[]){
  const seo={...defaultSeo,...config};
