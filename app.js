@@ -1815,8 +1815,10 @@ function renderNavigation(){
  }
 
 }
+let disposeSlideEditor;
 function admin(mode='menus'){
  if(!data||!isAdmin)return;
+ disposeSlideEditor?.();disposeSlideEditor=null;
  if(['collection','product','photo','category','remove'].includes(mode))mode='menus';
  if(workspace){
   renderNavigation();
@@ -1832,14 +1834,17 @@ if(mode==='product'){const name=field(f,'ชื่อรุ่นเสื้อ
 if(mode==='photo'){const item=field(f,'เพิ่มรูปให้สินค้า','',data.products.map(p=>p.name));const file=fileField(f);payload=async()=>({id:data.products[item.selectedIndex].id,image:await readFile(file)})}
 const save=el('button','บันทึก');f.append(save);f.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{await postChange(mode,await payload());await refresh();admin(mode);$('msg').textContent='บันทึกแล้ว'}catch(err){$('msg').textContent=err.message}finally{save.disabled=false}}}
 let disposeHero;
+let disposeStrip;
 function renderHero(){
+ disposeStrip?.();
+ if($('homeStrip'))disposeStrip=mountHomeStrip($('homeStrip'),data.strip);
  const gallery=document.querySelector('.hero .arc-gallery');if(!gallery)return;
  disposeHero?.();gallery.closest('.hero').classList.toggle('no-slides',!data.slides.length);
  disposeHero=mountGallery(gallery,data.slides,'ภาพตัวอย่างเสื้อเชิ้ต')
 }
 let galleryRequest=0;
-function showGalleryImage(src,name,detail='',thumbnail){
- trackInsight('image',src);
+function showGalleryImage(src,name,detail='',thumbnail,track=true){
+ if(track)trackInsight('image',src);
  const request=++galleryRequest;
  let viewer=$('galleryViewer');
  if(!viewer){
@@ -1975,7 +1980,7 @@ function sendUpload(route,form,report){
   const request=new XMLHttpRequest();
   request.upload.onprogress=event=>report(event.lengthComputable?Math.floor(event.loaded*100/event.total):null);
   request.upload.onload=()=>report(100);
-  request.onload=()=>{if(request.status>=200&&request.status<300)resolve();else reject(Error(request.responseText||'อัปโหลดไม่สำเร็จ'))};
+  request.onload=()=>{if(request.status>=200&&request.status<300)resolve(request.responseText);else reject(Error(request.responseText||'อัปโหลดไม่สำเร็จ'))};
   request.onerror=request.onabort=()=>reject(Error('การอัปโหลดขาดการเชื่อมต่อ กรุณาลองอีกครั้ง'));
   request.open('POST','/api/'+route);request.send(form)
  })
@@ -1990,7 +1995,7 @@ async function postChange(route,body,meter=fileMeters.get(body.image)){
    if(route!=='photo-preview'){try{form.append('preview',await makePreview(image),'preview.webp')}catch{/* Fall back to the original when encoding is unavailable. */}}
   }
   if(textQrImage instanceof Blob)form.append('textQrImage',textQrImage);
-  if(meter){await sendUpload(route,form,meter);meter(100,true);return}
+  if(meter){const result=await sendUpload(route,form,meter);meter(100,true);return result}
   options={method:'POST',body:form}
  }else options={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
  const r=await fetch('/api/'+route,options);
@@ -2046,7 +2051,7 @@ function removalPanel(){
  panel.append(el('h3','หมวดหมู่'),el('p','เมื่อลบหมวดหมู่ สินค้าในหมวดนั้นจะยังแสดงในหน้ารวมสินค้า'));
  for(const id of data.categories)removeRow('remove',id,{target:'category',id})
 }
-function slidePanel(){
+function primarySlidePanel(panel){
  const settings=el('form');settings.className='panel slide-config-box';panel.append(settings);
  settings.append(el('h3','ตั้งค่าแนวภาพและขนาดสไลด์หน้าเว็บ'));
  const curW=data.slideSizes?.width??280,curH=data.slideSizes?.height??210,curFit=data.slideSizes?.fit==='contain'?'contain':'cover';
@@ -2246,7 +2251,7 @@ function slidePanel(){
  };
 }
 const roles={owner:'เจ้าของร้าน',admin:'แอดมิน',viewer:'ผู้ชม',remove:'ลบสิทธิ์'};
-const actions={favicon:'แก้ไขแฟวิคอน','section-order':'จัดลำดับเมนู','section-lock':'เปิด–ปิดการแก้ไขเมนู',seo:'แก้ไขการตั้งค่า SEO','empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',theme:'แก้ไขธีมและฟอนต์เว็บไซต์',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
+const actions={'strip-image':'อัปโหลดภาพใต้สไลด์หลัก','strip-settings':'แก้ไขชุดภาพใต้สไลด์หลัก',favicon:'แก้ไขแฟวิคอน','section-order':'จัดลำดับเมนู','section-lock':'เปิด–ปิดการแก้ไขเมนู',seo:'แก้ไขการตั้งค่า SEO','empty-trash':'ล้างถังขยะทั้งหมด','remove-section-photos':'ลบรูปทั้งหมดในหัวข้อ','mobile-display':'แก้ไขการแสดงผลบนมือถือ','section-photo-order':'จัดลำดับรูปในหมวด','slide-order':'จัดลำดับสไลด์หน้าแรก',theme:'แก้ไขธีมและฟอนต์เว็บไซต์',footer:'แก้ไขส่วนท้ายเว็บไซต์','photo-detail':'แก้ไขคำอธิบายรูป','slide-sizes':'แก้ไขขนาดรูปสไลด์','remove-section-photo':'ลบรูปในหมวด',hero:'แก้ไขข้อความหน้าแรก',collection:'แก้ไขหัวข้อคอลเลกชัน','section-content':'แก้ไขข้อความเมนู','local-user':'จัดการบัญชีร้าน','request-status':'เปลี่ยนสถานะคำขอ',restore:'กู้คืนจากถังขยะ',section:'เพิ่มเมนูหน้าเว็บ','section-photo':'เพิ่มรูปในเมนู','edit-product':'แก้ไขสินค้า','edit-category':'แก้ไขหมวดหมู่','edit-photo':'เปลี่ยนรูปสินค้า','edit-slide':'แก้ไขสไลด์',user:'จัดการสิทธิ์ผู้ใช้',product:'เพิ่มสินค้า',category:'เพิ่มหมวดหมู่',photo:'เพิ่มรูปสินค้า',slide:'เพิ่มสไลด์','remove-product':'ลบสินค้า','remove-category':'ลบหมวดหมู่','remove-photo':'ลบรูปสินค้า','remove-slide':'ลบสไลด์'};
 async function loginHistoryPanel(area){
  area.replaceChildren(el('h3','ประวัติการเข้าสู่ระบบ'));
  area.append(el('p','วันเวลาแสดงตามประเทศไทย (Asia/Bangkok) • เริ่มเก็บหลังเผยแพร่ฟังก์ชันนี้ • ความพยายามที่ล้มเหลวอาจไม่ใช่เจ้าของชื่อบัญชีจริง • IP อาจเป็นเครือข่ายร่วม ไม่ยืนยันตัวบุคคล'));

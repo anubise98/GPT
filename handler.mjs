@@ -50,7 +50,61 @@ function expandState(rows){
 const retentionMs=30*86400000;
 const allowedThaiFonts=['IBM Plex Sans Thai','Prompt','Kanit','Noto Sans Thai','Sarabun','Mitr','Anuphan','Chakra Petch'];
 const defaultTheme={menuIntensity:100,submenuIntensity:100,preset:'sage',font:'IBM Plex Sans Thai',bg:'#fafaf6',heroBg:'#e6ebdf',heroEnd:'#d6e0d9',surface:'#ffffff',primary:'#163444',primaryInk:'#ffffff',ink:'#152e3b',border:'#cbd1cb'};
+function initialStrip(){
+ return {
+  enabled:false, kicker:'EMBROIDERY', heading:'รายละเอียดงานปัก',
+  mode:'fade', direction:'up', seconds:5, fit:'contain',
+  desktop:{width:68,height:130,count:2}, mobile:{width:94,height:130,count:1},
+  images:[], revision:''
+ }
+}
+
+function stripForShop(strip){
+ if(!strip?.enabled)return null;
+ const images=strip.images.filter(item=>!item.pending);
+ if(!images.length)return null;
+ const {revision,...view}=strip;
+ return {...view,images}
+}
+
+function stripSettings(data){
+ const range=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const layout=(v,max)=>v&&range(v.width,30,100)&&range(v.height,60,330)&&range(v.count,1,max)
+  ? {width:v.width,height:v.height,count:v.count}:null;
+ const desktop=layout(data.desktop,3),mobile=layout(data.mobile,2);
+ if(!desktop||!mobile||typeof data.enabled!=='boolean'||
+    typeof data.kicker!=='string'||data.kicker.length>60||
+    typeof data.heading!=='string'||data.heading.length>100||
+    !['still','slide','fade'].includes(data.mode)||!['up','down','left','right'].includes(data.direction)||
+    !range(data.seconds,2,9)||!['cover','contain'].includes(data.fit))return null;
+ return {enabled:data.enabled,kicker:data.kicker.trim(),heading:data.heading.trim(),
+  mode:data.mode,direction:data.direction,seconds:data.seconds,fit:data.fit,desktop,mobile}
+}
+
+function applyStrip(strip,row,trash){
+ if(row.kind==='strip-image'){
+  strip.images.push({id:row.id,image:row.image,name:row.name,detail:row.detail,pending:true});
+  return
+ }
+ if(row.kind!=='strip-settings')return;
+ const images=new Map(strip.images.map(i=>[i.id,i]));
+ for(const {id,key} of row.removed){
+  const snapshot=images.get(id);
+  if(!snapshot)continue;
+  trash.set(key,{key,target:'strip-image',id,label:'ภาพใต้สไลด์หลัก · '+snapshot.name,
+   expires:Date.parse(row.audit.time)+retentionMs,snapshot});
+  images.delete(id)
+ }
+ const sorted=[];
+ for(const item of row.items){
+  const old=images.get(item.id);
+  if(old){sorted.push({...old,...item,pending:false});images.delete(item.id)}
+ }
+ Object.assign(strip,row.settings,{revision:row.revision,images:[...sorted,...images.values()]})
+}
+
 function records(rows,trash=new Map()){
+ let strip=initialStrip();
  let slideSizes={home:100,galleries:100,orientation:'landscape',width:280,height:210,fit:'cover'};
  let mobile={sizes:null,slideHome:null,columns:2,navSingleLine:false,navInlineBrand:false,navFontSize:100,brandFontSize:100};
  let theme={...defaultTheme};
@@ -77,6 +131,7 @@ function records(rows,trash=new Map()){
  ]);
  for(const {audit,...row} of rows){
   if(row.kind==='state'){
+   strip=structuredClone(row.catalog.strip||initialStrip());
    footer={...footer,...row.catalog.footer};
    seo={...defaultSeo,...row.catalog.seo};
    hero={...hero,...row.catalog.hero};slideSizes={...slideSizes,...row.catalog.slideSizes};
@@ -90,6 +145,7 @@ function records(rows,trash=new Map()){
    for(const s of row.catalog.sections)addSection({...s,images:[...s.images]},!row.catalog.menuVersion);
    for(const t of row.trash)trash.set(t.key,t)
   }
+  if(row.kind==='strip-image'||row.kind==='strip-settings')applyStrip(strip,{...row,audit},trash);
   if(row.kind==='empty-trash')for(const key of row.keys){const item=trash.get(key);if(item)trash.set(key,{...item,expires:0})}
   if(row.kind==='slide-sizes')slideSizes={...slideSizes,...row.sizes};
   if(row.kind==='mobile-display')mobile={...mobile,...row.mobile};
@@ -119,6 +175,7 @@ function records(rows,trash=new Map()){
    if(target==='collection')collection={...snapshot};
    if(target==='section')for(const s of snapshot.entries)sections.set(s.id,s);
    if(target==='product'&&!products.has(id))products.set(id,{...snapshot,category:categories.has(snapshot.category)?snapshot.category:'',images:[...snapshot.images]});
+   if(target==='strip-image'&&!strip.images.some(i=>i.id===id))strip.images.push({...snapshot});
    if(target==='slide'&&!slides.has(id))slides.set(id,{...snapshot});
    if(target==='photo'&&products.has(id)&&!products.get(id).images.includes(snapshot.src))products.get(id).images.splice(snapshot.index,0,snapshot.src);
    if(target==='category'){categories.add(id);for(const pid of snapshot.products){const p=products.get(pid);if(p&&!p.category)p.category=id}}
@@ -173,16 +230,17 @@ function records(rows,trash=new Map()){
    if(row.target==='category'){categories.delete(row.id);for(const p of products.values())if(p.category===row.id)p.category=''}
   }
  }
- return {seo,menuVersion:1,slideSizes,mobile,theme,footer,hero,collection,sections:[...sections.values()].sort((a,b)=>(a.order??3)-(b.order??3)),categories:[...categories],products:[...products.values()],slides:[...slides.values()]}
+ return {seo,menuVersion:1,strip,slideSizes,mobile,theme,footer,hero,collection,sections:[...sections.values()].sort((a,b)=>(a.order??3)-(b.order??3)),categories:[...categories],products:[...products.values()],slides:[...slides.values()]}
 }
 function mediaIn(catalog,trash){
  const urls=new Set();
  for(const p of catalog.products)for(const s of p.images)urls.add(s);
  for(const s of catalog.slides)urls.add(s.image);
+ for(const s of catalog.strip?.images||[])urls.add(s.image);
  if(catalog.hero?.logo)urls.add(catalog.hero.logo);
  if(catalog.hero?.favicon)urls.add(catalog.hero.favicon);
  for(const s of catalog.sections){for(const i of s.images)urls.add(i.src);if(s.extras?.lineQr)urls.add(s.extras.lineQr);if(s.extras?.textQr)urls.add(s.extras.textQr)}
- for(const t of trash.values()){const s=t.snapshot;if(t.target==='section-photos')for(const image of s.images)urls.add(image.src);if(t.target==='section-photo')urls.add(s.image.src);if(t.target==='section')for(const entry of s.entries){for(const image of entry.images)urls.add(image.src);if(entry.extras?.lineQr)urls.add(entry.extras.lineQr);if(entry.extras?.textQr)urls.add(entry.extras.textQr)}if(t.target==='photo')urls.add(s.src);if(t.target==='slide')urls.add(s.image);if(t.target==='product')for(const u of s.images)urls.add(u)}
+ for(const t of trash.values()){const s=t.snapshot;if(t.target==='section-photos')for(const image of s.images)urls.add(image.src);if(t.target==='section-photo')urls.add(s.image.src);if(t.target==='section')for(const entry of s.entries){for(const image of entry.images)urls.add(image.src);if(entry.extras?.lineQr)urls.add(entry.extras.lineQr);if(entry.extras?.textQr)urls.add(entry.extras.textQr)}if(t.target==='photo')urls.add(s.src);if(t.target==='slide'||t.target==='strip-image')urls.add(s.image);if(t.target==='product')for(const u of s.images)urls.add(u)}
  return urls
 }
 export async function purgeExpired(bucket,now=Date.now()){
@@ -499,7 +557,7 @@ async function storefront(bucket,assets,db,requestUrl){
    const fw=hero.weights?.[key]==='bold'?';--fw:700':hero.weights?.[key]==='normal'?';--fw:400':'';
    return '<'+tag+link+hidden+'><span style="--fs-desktop:'+desktop+'%;--fs-mobile:'+mob+'%'+fw+decoration+'">'+escape(hero[key])+'</span></'+tag+'>'
   }).join(''),
-  catalog:JSON.stringify({seo:catalog.seo,hero,footer,sections,slideSizes,mobile,theme,slides:slides.map(({id,image,name,detail})=>({id,image,name,detail}))}).replace(/</g,'\\u003c')
+  catalog:JSON.stringify({strip:stripForShop(catalog.strip),seo:catalog.seo,hero,footer,sections,slideSizes,mobile,theme,slides:slides.map(({id,image,name,detail})=>({id,image,name,detail}))}).replace(/</g,'\\u003c')
  };
  return new Response(template.replace(/\{\{(\w+)\}\}/g,(_,key)=>parts[key]??''),{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store'}})
 }
@@ -530,7 +588,10 @@ async function routeRequest(req,bucket,assets,context={}){
  if(req.method==='GET'&&(path==='/'||path==='/index.html'))return storefront(bucket,async path=>assets(path),context.db,req.url);
  if(path==='/login'&&req.method==='GET')return assets('/login.html');
  if(req.method==='GET'&&['/robots.txt','/sitemap.xml'].includes(path))return seoDiscovery(path,(await publicSnapshot(bucket)).catalog.seo);
- if(req.method==='GET'&&path==='/api/catalog')return privateJson((await publicSnapshot(bucket)).catalog);
+ if(req.method==='GET'&&path==='/api/catalog'){
+  const {catalog}=await publicSnapshot(bucket);
+  return privateJson({...catalog,strip:stripForShop(catalog.strip)})
+ }
  if(req.method==='POST'&&path==='/api/insights'){
   if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
   if(Number(req.headers.get('Content-Length'))>2048)return reply('ข้อมูลใหญ่เกินไป',413);
@@ -552,7 +613,7 @@ async function routeRequest(req,bucket,assets,context={}){
  }
  const adminRoute=['/admin','/manage','/admin/classic'].includes(path.replace(/\/$/,''));
  if(['/workspace.html','/classic.html'].includes(path))return reply('',404);
- const protectedRead=adminRoute||['/api/preview-queue','/api/users','/api/requests','/api/trash','/api/local-users','/api/login-history','/api/history','/api/analytics','/api/security'].includes(path);
+ const protectedRead=adminRoute||path==='/api/strip-settings'||['/api/preview-queue','/api/users','/api/requests','/api/trash','/api/local-users','/api/login-history','/api/history','/api/analytics','/api/security'].includes(path);
  const check=protectedRead||path==='/api/session'||(req.method==='POST'&&!['/api/inquiry','/api/login','/api/logout'].includes(path));
  const local=check?await localIdentity(req,bucket,context.googleOwner):null;
  const email=local?(local.email||'local:'+local.username):normalizeEmail(context.email),owner=normalizeEmail(context.owner);
@@ -572,6 +633,7 @@ async function routeRequest(req,bucket,assets,context={}){
   if(req.headers.get('Origin')!==url.origin)return reply('ไม่มีสิทธิ์',403);
   return privateJson(await purgeExpired(bucket))
  }
+ if(req.method==='GET'&&path==='/api/strip-settings')return privateJson(records(events).strip);
  if(req.method==='GET'&&path==='/api/analytics')return privateJson({...await readVisitStats(bucket,context.db),insights:await readInsights(context.db,Number(url.searchParams.get('days')))});
  if(req.method==='GET'&&path==='/api/security')return privateJson(await readSecurityReport(bucket,context.db,Number(url.searchParams.get('days')),context.cfToken,context.cfZoneId));
  if(req.method==='GET'&&path==='/api/login-history'){try{return privateJson(await readLoginHistory(bucket,url.searchParams.get('cursor')))}catch{return reply('โหลดประวัติการเข้าสู่ระบบไม่สำเร็จ',400)}}
@@ -594,14 +656,23 @@ async function routeRequest(req,bucket,assets,context={}){
   const saved=new Set(await bucketKeys(bucket,'previews/'));
   return privateJson([...mediaIn(records(events),new Map())].filter(src=>mediaPath.test(src)&&!saved.has(previewKey(src))))
  }
- if(req.method==='GET'){if(/^\/media\/[\w-]+\.(jpeg|png|webp)$/.test(path)){const {media}=await publicSnapshot(bucket);if(!media.has(path))return reply('',404);const preview=url.searchParams.get('size')==='preview'&&await bucket.get(previewKey(path));const obj=preview||await bucket.get(path.slice(1));const cacheHeader='public, max-age=604800, stale-while-revalidate=2592000';if(obj?.httpEtag&&req.headers.get('If-None-Match')===obj.httpEtag)return new Response(null,{status:304,headers:{ETag:obj.httpEtag,'Cache-Control':cacheHeader}});return obj?new Response(obj.body,{headers:{...(obj.httpEtag?{ETag:obj.httpEtag}:{}),'Content-Type':preview?'image/webp':'image/'+path.split('.').pop(),'Cache-Control':cacheHeader,'X-Content-Type-Options':'nosniff'}}):reply('',404)}return assets(path)}
- if(req.method!=='POST'||!['/api/favicon','/api/section-order','/api/section-lock','/api/seo','/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/slide-order','/api/mobile-display','/api/theme','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
+ if(req.method==='GET'){if(/^\/media\/[\w-]+\.(jpeg|png|webp)$/.test(path)){
+  const {media,catalog}=await publicSnapshot(bucket);
+  if(!media.has(path))return reply('',404);
+  const hiddenImage=catalog.strip?.images.some(i=>i.image===path&&(i.pending||!catalog.strip.enabled));
+  if(hiddenImage){
+   const session=await localIdentity(req,bucket,context.googleOwner);
+   const role=session?.role||(context.userId&&memberships(await readEvents(bucket),owner).get(email));
+   if(!['owner','admin'].includes(role))return reply('',404)
+  }
+  const preview=url.searchParams.get('size')==='preview'&&await bucket.get(previewKey(path));const obj=preview||await bucket.get(path.slice(1));const cacheHeader=hiddenImage?'private, no-store':'public, max-age=604800, stale-while-revalidate=2592000';if(obj?.httpEtag&&req.headers.get('If-None-Match')===obj.httpEtag)return new Response(null,{status:304,headers:{ETag:obj.httpEtag,'Cache-Control':cacheHeader}});return obj?new Response(obj.body,{headers:{...(obj.httpEtag?{ETag:obj.httpEtag}:{}),'Content-Type':preview?'image/webp':'image/'+path.split('.').pop(),'Cache-Control':cacheHeader,'X-Content-Type-Options':'nosniff'}}):reply('',404)}return assets(path)}
+ if(req.method!=='POST'||!['/api/strip-settings','/api/strip-image','/api/favicon','/api/section-order','/api/section-lock','/api/seo','/api/empty-trash','/api/photo-preview','/api/footer','/api/photo-detail','/api/slide-sizes','/api/slide-order','/api/mobile-display','/api/theme','/api/section-photo-order','/api/hero','/api/collection','/api/product','/api/category','/api/photo','/api/slide','/api/remove','/api/user','/api/edit','/api/inquiry','/api/section','/api/section-photo','/api/section-content','/api/login','/api/logout','/api/local-user','/api/restore','/api/request-status'].includes(path))return reply('',404);
  if(req.headers.get('Origin')!==url.origin){
   await logSecurityEvent(bucket,context.db,{type:'forbidden_origin',status:403,method:req.method,path,ip:context.ip,country:context.country,detail:'Origin mismatch: '+(req.headers.get('Origin')||'none')});
   return reply('ไม่มีสิทธิ์',403);
  }
  const contentType=req.headers.get('Content-Type')||'';
- const multipart=contentType.startsWith('multipart/form-data')&&['/api/favicon','/api/photo-preview','/api/hero','/api/product','/api/photo','/api/section-photo','/api/section-content','/api/slide','/api/edit'].includes(path);
+ const multipart=contentType.startsWith('multipart/form-data')&&['/api/strip-image','/api/favicon','/api/photo-preview','/api/hero','/api/product','/api/photo','/api/section-photo','/api/section-content','/api/slide','/api/edit'].includes(path);
  if(!multipart&&!contentType.startsWith('application/json'))return reply('',415);
  const limit=multipart?(path==='/api/section-content'?maxImageBytes*2:maxImageBytes)+maxPreviewBytes+65536:path==='/api/inquiry'?12000:['/api/login','/api/logout'].includes(path)?4096:2850000;
  const tooLarge=()=>reply('รูปภาพต้องมีขนาดไม่เกิน 20 MB ต่อรูป',413);
@@ -666,7 +737,35 @@ async function routeRequest(req,bucket,assets,context={}){
  const validScale=value=>Number.isInteger(value)&&value>=40&&value<=300;
  const validMobileScale=value=>Number.isInteger(value)&&value>=30&&value<=300;
 
- if(kind==='favicon'){
+ if(kind==='strip-image'){
+  if(!multipart||!(data.image instanceof Blob)||!name||name.length>80)return reply('กรุณาตรวจสอบรูปและชื่อภาพ',400);
+  const img=await decodeImage(data.image);
+  if(!img)return reply('กรุณาเลือกรูป JPG, PNG หรือ WebP ที่ถูกต้อง',400);
+  const key='media/'+crypto.randomUUID()+'.'+img.type;
+  await saveImage(key,img);
+  row={kind,id:crypto.randomUUID(),name,detail,image:'/'+key};
+  description='ภาพใต้สไลด์หลัก · '+name
+ }else if(kind==='strip-settings'){
+  const settings=stripSettings(data);
+  if(!settings||!Array.isArray(data.items)||!Array.isArray(data.remove))return reply('ตรวจสอบข้อความ ขนาด และรูปแบบภาพ',400);
+  const current=catalog.strip,ids=new Set(current.images.map(i=>i.id));
+  if(data.revision!==current.revision)return reply('มีการแก้ไขชุดภาพนี้ กรุณาเปิดใหม่ก่อนบันทึก',409);
+  const items=[];
+  for(const item of data.items){
+   if(!item||!ids.delete(item.id))return reply('รายการภาพเปลี่ยนแล้ว กรุณาโหลดใหม่',409);
+   if(typeof item.name!=='string'||!item.name.trim()||item.name.length>80||
+      typeof item.detail!=='string'||item.detail.length>1200)return reply('กรุณาตรวจสอบชื่อและคำอธิบายภาพ',400);
+   items.push({id:item.id,name:item.name.trim(),detail:item.detail.trim()})
+  }
+  const removed=[];
+  for(const id of data.remove){
+   if(!ids.delete(id))return reply('รายการภาพที่จะลบไม่ถูกต้อง',409);
+   removed.push({id,key:crypto.randomUUID()})
+  }
+  if(ids.size)return reply('มีภาพเพิ่มเข้ามา กรุณาโหลดใหม่',409);
+  row={kind,settings,items,removed,revision:crypto.randomUUID()};
+  description=(settings.enabled?'เปิด':'ปิด')+' · '+items.length+' รูป · ย้ายลงถังขยะ '+removed.length+' รูป'
+ }else if(kind==='favicon'){
   if(data.remove===true){row={kind,favicon:''};description='ใช้แฟวิคอนเริ่มต้น'}
   else{
    if(!multipart||!(data.image instanceof Blob)||data.image.size>2*1024*1024)return reply('แฟวิคอนต้องเป็นรูป PNG / JPG / WebP ไม่เกิน 2 MB',400);
@@ -945,7 +1044,11 @@ async function routeRequest(req,bucket,assets,context={}){
  if(kind==='photo')description=catalog.products.find(p=>p.id===data.id).name;
  const key='media/'+crypto.randomUUID()+'.'+img.type;await saveImage(key,img);
  row=kind==='product'?{kind,name,id:crypto.randomUUID(),category:data.category,price,images:['/'+key]}:kind==='slide'?{kind,id:crypto.randomUUID(),name,detail,image:'/'+key}:{kind,id:data.id,image:'/'+key}}
- const time=new Date();
+ // Record keys sort by milliseconds, then by random UUID. Keep sequential saves ordered.
+ const previousTime=Date.parse(events.at(-1)?.audit?.time);
+ const time=new Date(Math.max(Date.now(),(previousTime||0)+1));
  row.audit={time:time.toISOString(),actor:email,actorId:local?.userId||context.userId,ip:context.ip||null,action:['edit','remove'].includes(kind)?kind+'-'+row.target:kind,target:description,recordId:row.id||row.name||row.email};
- await bucket.put('records/'+time.getTime()+'-'+crypto.randomUUID(),JSON.stringify(row));publicSnapshots.delete(bucket);return reply('บันทึกแล้ว',201)
+ await bucket.put('records/'+time.getTime()+'-'+crypto.randomUUID(),JSON.stringify(row));publicSnapshots.delete(bucket);
+ if(kind==='strip-image')return privateJson({id:row.id,image:row.image});
+ return reply('บันทึกแล้ว',201)
 }
