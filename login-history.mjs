@@ -2,7 +2,7 @@ export async function writeLoginHistory(bucket,{provider,account='',role='',resu
  const text=(v,max)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,'').slice(0,max):'';
  const time=new Date().toISOString();
  const entry={time,provider,account:text(account,254),role,result,ip:text(ip,64)||null,reason};
- const key='login-history/'+String(9999999999999-Date.now()).padStart(13,'0')+'-'+crypto.randomUUID();
+ const key='login-history/'+String(9999999999999-Date.parse(time)).padStart(13,'0')+'-'+crypto.randomUUID();
  await bucket.put(key,JSON.stringify(entry));
 }
 export async function readLoginHistory(bucket,cursor){
